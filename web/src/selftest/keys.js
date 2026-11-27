@@ -17,8 +17,8 @@ export class KeySourceError extends Error {
 
 export const normalizeKey = value => String(value ?? '').replace(/^\s*bearer\s+/i, '').trim();
 export const keyTail = key => String(key || '').trim().slice(-4);
-// Short enough to be a typo: it is reported on the page and never sent anywhere.
-export const looksLikeKey = value => normalizeKey(value).length >= 20;
+// Keep in sync with Sub2API's custom-key minimum; valid user-defined keys may be 16 characters.
+export const looksLikeKey = value => normalizeKey(value).length >= 16;
 
 export function readEmbeddedParams(search = typeof location === 'undefined' ? '' : location.search) {
   const params = new URLSearchParams(search);

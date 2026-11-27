@@ -54,6 +54,28 @@ test('the panel key list follows every page and keeps only what the picker shows
   assert.equal(calls[0][1].cache, 'no-store');
 });
 
+test('a valid 16-character custom panel key can load its model list', async () => {
+  const customKey = 'custom_key_12345'; // Sub2API accepts custom keys from 16 characters.
+  assert.equal(customKey.length, 16);
+  const selected = (await listPanelKeys('jwt', async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({code: 0, data: {items: [{id: 7, key: customKey, name: 'custom', group: {name: 'GPT'}}], pages: 1}}),
+  })))[0];
+  assert.equal(selected.key, customKey);
+
+  let requestedModels = false;
+  if (looksLikeKey(selected.key)) {
+    await listModels(selected.key, async (path, init) => {
+      requestedModels = true;
+      assert.equal(path, '/v1/models');
+      assert.equal(init.headers.Authorization, 'Bearer ' + customKey);
+      return {ok: true, status: 200, json: async () => ({data: [{id: 'gpt-custom'}]})};
+    });
+  }
+  assert.equal(requestedModels, true);
+});
+
 test('an expired panel session is told apart from a broken answer', async () => {
   const unauthorized = await listPanelKeys('jwt', async () => ({ok: false, status: 401})).catch(error => error.kind);
   assert.equal(unauthorized, 'unauthorized');
