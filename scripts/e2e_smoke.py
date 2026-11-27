@@ -33,6 +33,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -374,6 +375,7 @@ def run_round(data_dir, config_path, gateway, ca_bundle, writes_on, label):
     config_module.CONFIG['routing']['write_priority'] = writes_on
     config_module.CONFIG['routing']['write_callable'] = writes_on
 
+    from detector import monitor as monitor_module
     from detector.monitor import Store, collect
     from detector.priority_routing import account_key
     from detector.supplier_prices import Prices
@@ -391,8 +393,16 @@ def run_round(data_dir, config_path, gateway, ca_bundle, writes_on, label):
 
     before = len(gateway.writes)
     log('  running one full round (%s)...' % label)
-    code = collect(str(data_dir), str(key_file), gateway.url, source='initial',
-                   quality_routing=True, priority_routing=True)
+    # Keep this test independent of the wall-clock schedule boundary. The
+    # production worker leaves a safety margin before the next slot, which can
+    # otherwise reduce this throwaway batch's deadline to zero on CI runners.
+    next_slot = monitor_module.next_slot
+    monitor_module.next_slot = lambda now=None: time.time() + 3600
+    try:
+        code = collect(str(data_dir), str(key_file), gateway.url, source='initial',
+                       quality_routing=True, priority_routing=True)
+    finally:
+        monitor_module.next_slot = next_slot
     if code != 0:
         raise SystemExit('collect() exited %d during %s' % (code, label))
     return store, before, len(gateway.writes)
