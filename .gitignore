@@ -1,0 +1,27 @@
+# Secrets and local configuration
+config.json
+.env
+*.env
+!deploy/*.env.example
+credentials/
+*.cred
+
+# Runtime state and generated output
+data/
+dist/
+detector/dist/
+node_modules/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.DS_Store
+*.bak
+*.bak-*
+
+# Editors
+.idea/
+.vscode/
+
+# The static online demo under demo/ is committed on purpose: it is what GitHub
+# Pages publishes. Regenerate it with scripts/build_demo.py, never by hand.

@@ -1,0 +1,182 @@
+{
+ "responses": {
+  "url": "https://gateway.invalid/v1/responses",
+  "headers": {
+   "Content-Type": "application/json",
+   "Accept": "text/event-stream",
+   "Authorization": "Bearer sk-fixture-key-0000000000000000",
+   "X-Client-Request-Id": "0f5b1a2c-3d4e-4f50-9a61-7c8d9e0f1a2b",
+   "Cache-Control": "no-cache, no-store",
+   "Pragma": "no-cache"
+  },
+  "payload": {
+   "model": "gpt-6-astra",
+   "stream": true,
+   "store": false,
+   "instructions": "独立请求标识：0f5b1a2c-3d4e-4f50-9a61-7c8d9e0f1a2b。此标识不是题目，不要在回答中复述。请独立完成本次请求，不引用其他对话。\n作答说明 fixture",
+   "input": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "input_text",
+       "text": "题面 fixture"
+      }
+     ]
+    }
+   ],
+   "reasoning": {
+    "effort": "medium"
+   }
+  }
+ },
+ "responses-default": {
+  "url": "https://gateway.invalid/v1/responses",
+  "headers": {
+   "Content-Type": "application/json",
+   "Accept": "text/event-stream",
+   "Authorization": "Bearer sk-fixture-key-0000000000000000",
+   "X-Client-Request-Id": "0f5b1a2c-3d4e-4f50-9a61-7c8d9e0f1a2b",
+   "Cache-Control": "no-cache, no-store",
+   "Pragma": "no-cache"
+  },
+  "payload": {
+   "model": "gpt-6-astra",
+   "stream": true,
+   "store": false,
+   "instructions": "独立请求标识：0f5b1a2c-3d4e-4f50-9a61-7c8d9e0f1a2b。此标识不是题目，不要在回答中复述。请独立完成本次请求，不引用其他对话。\n作答说明 fixture",
+   "input": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "input_text",
+       "text": "题面 fixture"
+      }
+     ]
+    }
+   ],
+   "reasoning": {
+    "effort": "default"
+   }
+  }
+ },
+ "chat": {
+  "url": "https://gateway.invalid/v1/chat/completions",
+  "headers": {
+   "Content-Type": "application/json",
+   "Accept": "text/event-stream",
+   "Authorization": "Bearer sk-fixture-key-0000000000000000",
+   "X-Client-Request-Id": "0f5b1a2c-3d4e-4f50-9a61-7c8d9e0f1a2b",
+   "Cache-Control": "no-cache, no-store",
+   "Pragma": "no-cache"
+  },
+  "payload": {
+   "model": "gpt-6-astra",
+   "stream": true,
+   "messages": [
+    {
+     "role": "system",
+     "content": "独立请求标识：0f5b1a2c-3d4e-4f50-9a61-7c8d9e0f1a2b。此标识不是题目，不要在回答中复述。请独立完成本次请求，不引用其他对话。\n作答说明 fixture"
+    },
+    {
+     "role": "user",
+     "content": "题面 fixture"
+    }
+   ],
+   "reasoning_effort": "high"
+  }
+ },
+ "messages": {
+  "url": "https://gateway.invalid/v1/messages?beta=true",
+  "headers": {
+   "Content-Type": "application/json",
+   "Accept": "text/event-stream",
+   "User-Agent": "claude-cli/2.1.258 (external, cli)",
+   "X-Stainless-Lang": "js",
+   "X-Stainless-Package-Version": "0.94.0",
+   "X-Stainless-OS": "Linux",
+   "X-Stainless-Arch": "arm64",
+   "X-Stainless-Runtime": "node",
+   "X-Stainless-Runtime-Version": "v24.3.0",
+   "X-Stainless-Retry-Count": "0",
+   "X-Stainless-Timeout": "900",
+   "X-App": "cli",
+   "Anthropic-Dangerous-Direct-Browser-Access": "true",
+   "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14",
+   "x-api-key": "sk-fixture-key-0000000000000000",
+   "anthropic-version": "2023-06-01",
+   "X-Client-Request-Id": "0f5b1a2c-3d4e-4f50-9a61-7c8d9e0f1a2b",
+   "Cache-Control": "no-cache, no-store",
+   "Pragma": "no-cache"
+  },
+  "payload": {
+   "model": "claude-sonnet-5-5",
+   "stream": true,
+   "max_tokens": 32768,
+   "output_config": {
+    "effort": "high"
+   },
+   "metadata": {
+    "user_id": "{\"device_id\":\"6d23f811326b491f8e1e9f0f836614d435d275ad0b7447d2be361b5b37ca0dda\",\"account_uuid\":\"\",\"session_id\":\"e44fb5a0-0e66-457e-94b7-23e28aa2b0e1\"}"
+   },
+   "system": [
+    {
+     "type": "text",
+     "text": "You are Claude Code, Anthropic's official CLI for Claude."
+    },
+    {
+     "type": "text",
+     "text": "独立请求标识：0f5b1a2c-3d4e-4f50-9a61-7c8d9e0f1a2b。此标识不是题目，不要在回答中复述。请独立完成本次请求，不引用其他对话。\n作答说明 fixture"
+    }
+   ],
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "题面 fixture"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "gemini": {
+  "url": "https://gateway.invalid/v1beta/models/gemini-3-pro:streamGenerateContent?alt=sse",
+  "headers": {
+   "Content-Type": "application/json",
+   "Accept": "text/event-stream",
+   "x-goog-api-key": "sk-fixture-key-0000000000000000",
+   "X-Client-Request-Id": "0f5b1a2c-3d4e-4f50-9a61-7c8d9e0f1a2b",
+   "Cache-Control": "no-cache, no-store",
+   "Pragma": "no-cache"
+  },
+  "payload": {
+   "systemInstruction": {
+    "parts": [
+     {
+      "text": "独立请求标识：0f5b1a2c-3d4e-4f50-9a61-7c8d9e0f1a2b。此标识不是题目，不要在回答中复述。请独立完成本次请求，不引用其他对话。\n作答说明 fixture"
+     }
+    ]
+   },
+   "contents": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "text": "题面 fixture"
+      }
+     ]
+    }
+   ],
+   "generationConfig": {
+    "maxOutputTokens": 32768,
+    "thinkingConfig": {
+     "thinkingLevel": "LOW"
+    }
+   }
+  }
+ }
+}
