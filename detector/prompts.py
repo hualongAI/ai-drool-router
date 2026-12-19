@@ -79,24 +79,103 @@ DRAWING_BANK = [
     {'id': 'drawing-flamingo-tandem-v1', 'short': '火烈鸟', 'template': 'drawing-flamingo-tandem', 'family': 'drawing',
      'title': '火烈鸟 · 双人自行车', 'prompt': DRAWING_PROMPT,
      'instructions': INSTRUCTIONS['drawing'], 'kind': 'drawing', 'expected': None,
-     'source': '用户指定原题', 'version': DRAWING_BANK_VERSION},
+     'accept': 'svg', 'source': '用户指定原题', 'version': DRAWING_BANK_VERSION},
     {'id': 'drawing-blockwar-skyisland-v1', 'short': '空岛战争', 'template': 'drawing-blockwar-skyisland', 'family': 'drawing',
      'title': '空岛战争 · 方块游戏', 'prompt': '创建一个HTML，内容是SVG绘制「模拟3D方块游戏玩空岛战争」的2D动画，你不需要任何测试。',
      'instructions': INSTRUCTIONS['drawing'], 'kind': 'drawing', 'expected': None,
-     'source': '用户指定新增 2026-11-18', 'version': DRAWING_BANK_VERSION},
+     'accept': 'svg', 'source': '用户指定新增 2026-11-18', 'version': DRAWING_BANK_VERSION},
     {'id': 'drawing-town-bayonet-v1', 'short': '小镇马路', 'template': 'drawing-town-bayonet', 'family': 'drawing',
      'title': '小镇 · 红宝石刺刀过马路', 'prompt': '创建一个HTML，内容是SVG绘制「老爸在小镇检视红宝石刺刀过马路」的2D动画，你不需要任何测试。',
      'instructions': INSTRUCTIONS['drawing'], 'kind': 'drawing', 'expected': None,
-     'source': '用户指定新增 2026-11-18', 'version': DRAWING_BANK_VERSION},
+     'accept': 'svg', 'source': '用户指定新增 2026-11-18', 'version': DRAWING_BANK_VERSION},
     {'id': 'drawing-bear-polarbear-v1', 'short': '棕熊北极熊', 'template': 'drawing-bear-polarbear', 'family': 'drawing',
      'title': '棕熊骑猫娘北极熊 · 大海游泳', 'prompt': '创建一个HTML，内容是SVG绘制「棕熊骑着可爱猫娘打扮的北极熊，在大海游泳」的2D动画，你不需要任何测试。',
      'instructions': INSTRUCTIONS['drawing'], 'kind': 'drawing', 'expected': None,
-     'source': '用户指定新增 2026-11-18', 'version': DRAWING_BANK_VERSION},
+     'accept': 'svg', 'source': '用户指定新增 2026-11-18', 'version': DRAWING_BANK_VERSION},
 ]
 
 
-def select_drawing(slot):
-    """Deterministic per-slot rotation shared by every target: all probes draw
-    the same scene in one slot and cycle through the bank as slots advance."""
-    index = int(slot // 600) % len(DRAWING_BANK)
-    return deepcopy(DRAWING_BANK[index])
+# 6.3 Astra gets its own drawing bank (2026-12-19): three long-form creative
+# prompts that ask for a runnable HTML artifact (two Three.js scenes and one
+# animated SVG). 6.2 Astra / 6.2 Sol keep the original four-prompt bank.
+DRAWING_BANK_63_VERSION = 'drawing-bank-v3-63astra-3prompts-sync-20261219'
+BEYOND_BLUE_PROMPT = """# Beyond the Blue｜向着更远的地方
+
+请使用 Three.js 和 WebGL，组织一个由多个 AI 智能体组成的数字艺术工作室，创作一款以海上列车与盛夏旅行为主题的实时交互式 3D 网页艺术作品。
+
+### 02｜工作分配
+- 艺术总监：负责整体审美、创意设计与最终验收。
+- 主开发：负责技术架构、场景整合与性能优化。
+- 环境美术：负责海洋、天空、植被及光影效果。
+- 建模师：负责列车、建筑与场景细节。
+- 独立评审：根据实际运行截图提出改进意见。
+
+请充分发挥你的审美和创造力，主动丰富场景，全程接管项目，最终交付一个可以直接运行的 HTML 文件。
+
+**我不需要抵达某个地方，我希望旅途本身就足够美好。**"""
+VOXEL_PALACE_PROMPT = """【任务】请创建一个可运行的 3D 体素（Voxel）风格中国古典建筑群场景，用 Three.js 实现。
+
+【场景要求】
+1. 建筑群至少 5 座建筑，主次关系明确：
+   - 主殿
+   - 配殿 数座
+   - 山门
+   - 宝塔或钟鼓楼 数座
+   - 上不封顶
+
+请充分发挥审美和创造力，主动丰富场景（例如：樱花、石桥流水、灯笼、云雾、飞鸟、日光），全程接管项目。
+
+做好以后单独额外整合，构建单独一个以你设计的作品名命名的 HTML 文件。"""
+PELICAN_PROMPT = """Generate an SVG of a pelican riding a bicycle.
+
+请把它做成一个自包含的 HTML 文件：用 SVG + CSS/JS 实现一段 2D 动画，画面是一只鹈鹕骑着自行车在海边步道前行。"""
+DRAWING_BANK_63 = [
+    {'id': 'drawing-beyond-blue-v1', 'short': '海上列车', 'template': 'drawing-beyond-blue', 'family': 'drawing',
+     'title': 'Beyond the Blue · 向着更远的地方', 'prompt': BEYOND_BLUE_PROMPT,
+     'instructions': INSTRUCTIONS['drawing'], 'kind': 'drawing', 'expected': None,
+     'accept': 'canvas', 'source': '用户指定 2026-12-19', 'version': DRAWING_BANK_63_VERSION},
+    {'id': 'drawing-voxel-palace-v1', 'short': '体素古建', 'template': 'drawing-voxel-palace', 'family': 'drawing',
+     'title': '体素古建 · 大宋宫阙', 'prompt': VOXEL_PALACE_PROMPT,
+     'instructions': INSTRUCTIONS['drawing'], 'kind': 'drawing', 'expected': None,
+     'accept': 'canvas', 'source': '用户指定 2026-12-19', 'version': DRAWING_BANK_63_VERSION},
+    {'id': 'drawing-pelican-bicycle-v1', 'short': '鹈鹕测试', 'template': 'drawing-pelican-bicycle', 'family': 'drawing',
+     'title': '鹈鹕测试 · 单车骑鹈', 'prompt': PELICAN_PROMPT,
+     'instructions': INSTRUCTIONS['drawing'], 'kind': 'drawing', 'expected': None,
+     'accept': 'svg', 'source': '原题 Generate an SVG of a pelican riding a bicycle · 检测器要求 HTML 交付 2026-12-19',
+     'version': DRAWING_BANK_63_VERSION},
+]
+
+
+def drawing_for_id(prompt_id):
+    """Return the drawing-bank entry for a prompt id, or None when unknown."""
+    return next((item for item in (*DRAWING_BANK, *DRAWING_BANK_63)
+                 if item.get('id') == prompt_id), None)
+
+
+def drawing_accept(prompt_id=None):
+    """Delivery contract for a drawing prompt; legacy/unknown prompts keep SVG."""
+    item = drawing_for_id(prompt_id)
+    return 'canvas' if (item or {}).get('accept') == 'canvas' else 'svg'
+
+
+# Model -> drawing bank. The match is deliberately narrow so a provider-prefixed
+# id (e.g. "openai/gpt-6.3-astra") still lands on the new bank, while 6.2
+# Astra / 6.2 Sol keep the original prompts.
+def drawing_bank_for(model):
+    """Return (bank, version) for a probe model."""
+    name = str(model or '').lower()
+    if '6.3-astra' in name or '6.3astra' in name:
+        return DRAWING_BANK_63, DRAWING_BANK_63_VERSION
+    return DRAWING_BANK, DRAWING_BANK_VERSION
+
+
+def select_drawing(slot, model=None):
+    """Deterministic per-slot rotation inside the model's drawing bank.
+
+    Targets on the same model share the prompt of a slot; 6.3 Astra rotates
+    through its three-prompt bank while the other models keep the original
+    four-prompt rotation.
+    """
+    bank, _version = drawing_bank_for(model)
+    index = int(slot // 600) % len(bank)
+    return deepcopy(bank[index])

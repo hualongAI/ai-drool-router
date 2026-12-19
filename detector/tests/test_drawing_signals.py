@@ -205,8 +205,13 @@ class PromptTermTests(unittest.TestCase):
             store.sync([{'id':101,'name':'fixture'}],hour(),'manual')
             store.publish_state()
             state = json.loads((store.public/'state.json').read_text())
-            from detector.prompts import DRAWING_BANK
-            self.assertEqual([d['id'] for d in state['drawings']], [d['id'] for d in DRAWING_BANK])
+            from detector.prompts import DRAWING_BANK, DRAWING_BANK_63
+            self.assertEqual([d['id'] for d in state['drawings']],
+                             [d['id'] for d in (*DRAWING_BANK, *DRAWING_BANK_63)])
+            self.assertEqual(state['drawing_banks'], {
+                'default': [d['id'] for d in DRAWING_BANK],
+                'gpt-6.3-astra': [d['id'] for d in DRAWING_BANK_63],
+            })
             self.assertTrue(all({'id','title','prompt'} <= set(d) for d in state['drawings']))
 
 

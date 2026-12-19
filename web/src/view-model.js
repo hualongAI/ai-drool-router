@@ -165,3 +165,201 @@ export function accountPage(accounts, {query = '', category = 'all', status = 'a
   return {counts, total: filtered.length, pages, page: current, start: (current - 1) * PAGE_SIZE,
     accounts: filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE)};
 }
+
+// ---------------------------------------------------------------------------
+// Matrix board (2026-12-19): five groups x three models. The display unit is a
+// "group x model" cell, so every helper below works on the explicit `group`
+// field the worker publishes instead of parsing the price tier out of a name.
+// ---------------------------------------------------------------------------
+
+export const MODEL_ORDER = ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.3-astra'];
+export const MODEL_LABELS = {'gpt-6.2-astra': '6.2 Astra', 'gpt-6.2-sol': '6.2 Sol', 'gpt-6.3-astra': '6.3 Astra'};
+export const GROUP_ORDER = ['flagship', 'pro', 'billion', 'trillion', 'activity'];
+export const GROUP_LABELS = {flagship: '旗舰分组', pro: 'Pro 分组', billion: '特惠分组',
+  trillion: '限时特惠分组', activity: '6.3 Astra 活动分组'};
+export const NEW_BANK_MODEL = 'gpt-6.3-astra';
+
+export function groupKey(account) {
+  return account?.group || account?.group_key || 'other';
+}
+
+export function groupLabel(account) {
+  return account?.group_label || GROUP_LABELS[groupKey(account)] || groupKey(account);
+}
+
+export function multLabel(value) {
+  if (value == null || value === '') return '';
+  const number = Number(value);
+  return Number.isFinite(number) ? `${number.toFixed(2)}×` : '';
+}
+
+export function modelLabel(model) {
+  return MODEL_LABELS[model] || String(model || '');
+}
+
+function meanRate(accounts) {
+  const rates = accounts.map(tileStats).map(stats => stats.rate).filter(value => value != null);
+  if (!rates.length) return null;
+  return Math.round(rates.reduce((sum, value) => sum + value, 0) / rates.length * 10) / 10;
+}
+
+// One column per model, in display order. A model the worker no longer probes
+// disappears from the board; an unknown model still shows up at the end.
+export function modelColumns(accounts, modelStats) {
+  const present = [...new Set(accounts.map(account => account.model).filter(Boolean))];
+  const rank = model => {
+    const index = MODEL_ORDER.indexOf(model);
+    return index === -1 ? MODEL_ORDER.length : index;
+  };
+  // Only models that are actually probed get a column; an unconfigured model
+  // would otherwise render five dashed "not open" cells and read as an outage.
+  const order = present.sort((left, right) => rank(left) - rank(right) || left.localeCompare(right));
+  const statsList = modelStats?.models || modelStats?.groups || [];
+  return order.map(model => {
+    const rows = accounts.filter(account => account.model === model);
+    const stats = statsList.find(group => (group.model || group.group) === model);
+    return {id: model, code: model, name: modelLabel(model), isNew: model === NEW_BANK_MODEL,
+      avg: stats?.rate ?? meanRate(rows), accounts: rows};
+  });
+}
+
+// Rows for one model column, in group order. A group the model cannot serve
+// (the 6.3 activity group) yields `account: null` so the board can draw a
+// dashed "not open" cell instead of silently dropping the row.
+export function groupRows(accounts, modelId) {
+  const byGroup = new Map();
+  for (const account of accounts) {
+    if (account.model === modelId) byGroup.set(groupKey(account), account);
+  }
+  const keys = [...GROUP_ORDER, ...[...byGroup.keys()].filter(key => !GROUP_ORDER.includes(key)).sort()];
+  return keys.map(key => {
+    const account = byGroup.get(key) || null;
+    return {group: key, label: account ? groupLabel(account) : GROUP_LABELS[key] || key,
+      multiplier: account?.multiplier ?? null, account};
+  });
+}
+
+export function accountState(account) {
+  const candy = latest(account?.history?.candy || []), drawing = latest(account?.history?.drawing || []);
+  if (account?.paused) return 'paused';
+  if (account?.configured === false) return 'unconfigured';
+  if ([candy, drawing].some(row => row?.status === 'error')) return 'error';
+  if ([candy, drawing].some(row => row?.status === 'fail')) return 'fail';
+  if ([candy, drawing].some(row => row?.status === 'quota')) return 'quota';
+  if ([candy, drawing].some(row => ['running', 'pending'].includes(row?.status))) return 'running';
+  if (candy?.status === 'pass' && drawing?.status === 'pass') return 'pass';
+  return 'empty';
+}
+
+// A tile is "fluctuating" when the latest logic answer is wrong, the request
+// errored or a quota skip landed; the dot is a summary, the sparkline is the
+// evidence.
+export function tileStats(account) {
+  const candy = account?.history?.candy || [];
+  const stats = logicStats(candy);
+  const rate = stats.rate >= 0 ? Math.round(stats.rate * 1000) / 10 : null;
+  const current = latest(candy);
+  const drawing = latest(account?.history?.drawing || []);
+  const status = account?.paused ? 'paused'
+    : account?.circuit?.active || ['fail', 'error', 'quota'].includes(current?.status)
+      || ['error', 'quota'].includes(drawing?.status) ? 'fluctuating' : 'stable';
+  const spark = candy.filter(row => row.id).slice(-24).map(row => row.status);
+  return {rate, samples: stats.samples, status, spark};
+}
+
+export function overallStats(data) {
+  return data?.group_stats?.overall || data?.tier_stats?.overall || {rate: null, samples: 0};
+}
+
+export function filterAccounts(accounts, query = '') {
+  const needle = String(query || '').trim().toLowerCase();
+  if (!needle) return accounts;
+  return accounts.filter(account => [account.name, account.model, modelLabel(account.model),
+    groupLabel(account)].filter(Boolean).some(value => String(value).toLowerCase().includes(needle)));
+}
+
+const SORT_VALUE = {
+  rate: account => tileStats(account).rate,
+  stability: account => account?.priority?.stability_score,
+  priority: account => account?.priority?.actual_priority,
+  cost: account => account?.price?.multiplier,
+  group: (account, row) => {
+    const index = GROUP_ORDER.indexOf(row.group);
+    return index === -1 ? GROUP_ORDER.length : index;
+  },
+};
+
+export function sortGroupRows(rows, key = 'group', direction = 'asc') {
+  const value = SORT_VALUE[key] || SORT_VALUE.rate;
+  return [...rows].sort((left, right) => {
+    const a = value(left.account, left), b = value(right.account, right);
+    if (a == null && b == null) return left.label.localeCompare(right.label, 'zh-CN');
+    if (a == null) return 1;
+    if (b == null) return -1;
+    // Gateway priority counts down; group order is already ascending.
+    const order = key === 'priority' ? -1 : 1;
+    return (a - b) * order * (direction === 'asc' ? 1 : -1) || left.label.localeCompare(right.label, 'zh-CN');
+  });
+}
+
+export function bankPrompts(data, modelId) {
+  const all = data?.drawings || [];
+  const ids = data?.drawing_banks?.[modelId] || data?.drawing_banks?.default || all.map(prompt => prompt.id);
+  return ids.map(id => all.find(prompt => prompt.id === id)).filter(Boolean);
+}
+
+export function promptTitle(data, id) {
+  return (data?.drawings || []).find(prompt => prompt.id === id)?.title || '';
+}
+
+// The showcase collects the newest passing drawing per prompt (every target
+// draws the same prompt in one slot, so without this the wall would be five
+// copies of one picture), puts the new 6.3 bank in front, then fills the rest
+// with the newest remaining works.
+export function gallery(data, accounts, drawingFilter = 'all') {
+  const byPrompt = new Map();
+  for (const account of accounts) {
+    for (const run of account.history?.drawing || []) {
+      if (!run.id || run.status !== 'pass') continue;
+    const promptId = run.drawing || 'drawing-flamingo-tandem-v1';
+      if (drawingFilter !== 'all' && promptId !== drawingFilter) continue;
+      const current = byPrompt.get(promptId);
+      if (!current || run.slot > current.run.slot) byPrompt.set(promptId, {account, run, promptId});
+    }
+  }
+  const newBank = data?.drawing_banks?.[NEW_BANK_MODEL] || [];
+  const items = [...byPrompt.values()].map(({account, run, promptId}) => ({
+      account, run, promptId, model: account.model, modelName: modelLabel(account.model),
+      group: groupKey(account), groupLabel: groupLabel(account), slot: run.slot,
+      title: promptTitle(data, promptId) || tr('kind.drawing'),
+      bankIndex: newBank.indexOf(promptId),
+      isNew: account.model === NEW_BANK_MODEL}));
+  return items.sort((left, right) => (Number(right.isNew) - Number(left.isNew))
+    || (left.bankIndex - right.bankIndex) || (right.slot - left.slot));
+}
+
+export function liveFeed(accounts, limit = 6) {
+  const rows = [];
+  for (const account of accounts) {
+    for (const kind of ['candy', 'drawing']) {
+      for (const run of account.history?.[kind] || []) {
+        if (run.id) rows.push({run, kind, account});
+      }
+    }
+  }
+  return rows.sort((left, right) => right.run.slot - left.run.slot).slice(0, limit)
+    .map(({run, kind, account}) => ({run, kind, modelName: modelLabel(account.model),
+      groupLabel: groupLabel(account), status: run.status}));
+}
+
+export function anomalies(accounts, limit = 2) {
+  return accounts.map(account => ({account, candy: latest(account.history?.candy),
+    drawing: latest(account.history?.drawing)}))
+    .filter(({candy, drawing}) => ['fail', 'error', 'quota'].includes(candy?.status)
+      || ['error', 'quota'].includes(drawing?.status))
+    .sort((left, right) => (right.candy?.slot || 0) - (left.candy?.slot || 0))
+    .slice(0, limit)
+    .map(({account, candy, drawing}) => ({account, modelName: modelLabel(account.model),
+      groupLabel: groupLabel(account), slot: candy?.slot || drawing?.slot || 0,
+      status: candy?.status === 'fail' ? 'fail' : candy?.status || drawing?.status}));
+}

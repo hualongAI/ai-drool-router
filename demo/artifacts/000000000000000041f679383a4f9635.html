@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>云阙春晓 · 体素山水绘卷</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#dce9e5;color:#fff;font-family:STKaiti,KaiTi,serif}
+canvas{display:block;touch-action:none}
+#title{position:fixed;top:6%;left:4%;pointer-events:none;text-shadow:0 2px 12px #28433f88}
+#title h1{margin:0;font-size:clamp(32px,4.4vw,66px);font-weight:400;letter-spacing:.16em}
+#title p{font-size:14px;letter-spacing:.45em;margin:12px 0;color:#fffbe7}
+#seal{display:inline-block;background:#aa392d;color:#fff4dd;border:2px solid #f0c7a2;padding:5px 7px;font-size:15px;letter-spacing:3px;margin-top:5px}
+#bar{position:fixed;bottom:25px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:10px 17px;background:#18332f99;border:1px solid #ffffff40;border-radius:28px;backdrop-filter:blur(10px);white-space:nowrap}
+button{font:15px KaiTi,serif;color:#fff8de;background:none;border:1px solid #f5dfab88;border-radius:20px;padding:7px 15px;cursor:pointer}
+button:hover,button.active{background:#ead29a;color:#3d392a}
+#hint{font:12px sans-serif;color:#e3ece7;letter-spacing:1px}
+#corner{position:fixed;right:25px;bottom:24px;writing-mode:vertical-rl;letter-spacing:5px;font-size:14px;text-shadow:0 1px 5px #173b32}
+@media(max-width:650px){#hint,#corner{display:none}#bar{gap:8px}#title{top:4%}}
+</style>
+</head>
+<body>
+<div id="title"><h1>云阙春晓</h1><p>山水之间 · 一方春色</p><span id="seal">云阙</span></div>
+<div id="corner">春风入画　万物生辉</div>
+<div id="bar">
+<span id="hint">拖拽环绕 · 滚轮缩放</span>
+<button id="tour">自动巡游</button>
+<button id="reset">复位视角</button>
+<button id="view">殿前赏景</button>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+'use strict';
+const T=THREE, PI=Math.PI, sin=Math.sin, cos=Math.cos;
+const scene=new T.Scene();
+scene.background=new T.Color(0xcfe5e8);
+scene.fog=new T.FogExp2(0xdce9e5,.0057);
+const camera=new T.PerspectiveCamera(40,innerWidth/innerHeight,.2,500);
+const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.65));
+renderer.setSize(innerWidth,innerHeight);
+renderer.outputEncoding=T.sRGBEncoding;
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=T.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate=false;
+renderer.shadowMap.needsUpdate=true;
+document.body.appendChild(renderer.domElement);
+const controls=new T.OrbitControls(camera,renderer.domElement);
+controls.enableDamping=true;controls.dampingFactor=.07;
+controls.minDistance=15;controls.maxDistance=155;
+controls.maxPolarAngle=PI*.48;controls.minPolarAngle=.16;
+controls.enablePan=false;controls.autoRotateSpeed=.55;
+function setView(x,y,z,ty,tz){
+ camera.position.set(x,y,z);controls.target.set(0,ty,tz);controls.update();
+}
+function home(){setView(48,43,innerWidth<innerHeight?116:78,6,0)}
+home();
+scene.add(new T.HemisphereLight(0xfff6e8,0x9caeae,.88));
+const sun=new T.DirectionalLight(0xffe2ac,1.12);
+sun.position.set(-40,65,35);sun.castShadow=true;
+Object.assign(sun.shadow.camera,{left:-56,right:56,top:56,bottom:-56,near:1,far:170});
+sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.00035;sun.shadow.normalBias=.035;
+scene.add(sun);scene.add(sun.target);
+// 可复现的随机数与体素批处理
+let seed=202503;
+function rand(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
+const pick=a=>a[Math.floor(rand()*a.length)];
+const cube=new T.BoxGeometry(1,1,1),tmp=new T.Object3D();
+const batches=[[],[],[]];
+function box(x,y,z,w,h,d,c,k=0,r=0){
+ batches[k].push([x,y,z,w,h,d,c,r]);
+}
+function flush(){
+ batches.forEach((a,k)=>{
+  const mat=k===2?new T.MeshBasicMaterial():new T.MeshLambertMaterial();
+  const mesh=new T.InstancedMesh(cube,mat,a.length),color=new T.Color();
+  a.forEach(([x,y,z,w,h,d,c,r],i)=>{
+   tmp.position.set(x,y,z);tmp.scale.set(w,h,d);tmp.rotation.set(0,r,0);tmp.updateMatrix();
+   mesh.setMatrixAt(i,tmp.matrix);mesh.setColorAt(i,color.setHex(c));
+  });
+  mesh.castShadow=k===0;mesh.receiveShadow=k!==2;mesh.frustumCulled=false;
+  scene.add(mesh);a.length=0;
+ });
+}
+const red=0xb63225,darkRed=0x79251f,wood=0x582c23,gold=0xf5bd47;
+const jade=0x26766c,blue=0x24535a,stone=0xd2c9b5,white=0xefe5cd;
+const tiles=[0xdeb03d,0xe8a638,0xefb942,0xd9932c,0xf1c453];
+const greenTiles=[0x357a70,0x316b65,0x438b7b,0x285c5b];
+const sides=[-1,1];
+// 局部建筑坐标，支持朝向和缩放
+function local(X,Y,Z,A=0,S=1){
+ return (x,y,z,w,h,d,c,k=0)=>box(X+S*(x*cos(A)+z*sin(A)),Y+y*S,
+ Z+S*(z*cos(A)-x*sin(A)),w*S,h*S,d*S,c,k,A);
+}
+// 四坡屋顶：逐层收分，檐角依次抬升
+function roof(b,y,w,d,H,n=9,glazed=true){
+ const colors=glazed?tiles:greenTiles,edge=glazed?gold:0x69a697;
+ const ridge=Math.max(.5,w-d),step=H/n;
+ for(let i=0;i<n;i++){
+  const t=i/n,W=w-(w-ridge)*t,D=d*(1-t);
+  const yy=y+H*(.62*t+.38*t*t),th=step*1.5;
+  const corner=Math.min(2.1,D*.36,W*.23);
+  b(0,yy,0,W-corner*2,th,D,pick(colors));
+  b(0,yy-.015,0,W,th,D-corner*2,pick(colors));
+  for(const sx of sides)for(const sz of sides){
+   for(let j=0;j<3;j++)for(let l=0;l<3;l++){
+    const q=corner/3,lift=(j+1)*(l+1)/9*(1-t)*.94;
+    b(sx*(W/2-corner+q*(j+.5)),yy+lift,sz*(D/2-corner+q*(l+.5)),
+      q+.015,th+.09,q+.015,pick(colors));
+   }
+   b(sx*(W/2-.12),yy+.95*(1-t)+th*.5,sz*(D/2-.12),.32,.24,.32,edge);
+  }
+  for(const s of sides){
+   const len=W-corner*2;
+   b(0,yy+th*.48,s*(D/2-.08),len,.12,.22,edge);
+   if(i===0){
+    b(0,yy-.32,s*(D/2-.28),len,.34,.38,darkRed);
+    b(s*(W/2-.28),yy-.32,0,.38,.34,D-2*corner,darkRed);
+   }
+  }
+ }
+ b(0,y+H,0,ridge+1,.42,.55,edge);
+ for(const s of sides){
+  b(s*(ridge/2+.32),y+H+.28,0,.4,.72,.48,edge);
+  b(s*(ridge/2+.15),y+H+.65,0,.65,.22,.35,edge);
+ }
+}
+function lantern(b,x,y,z,s=1){
+ b(x,y+.48*s,z,.08,.65*s,.08,wood);
+ b(x,y,z,.58*s,.72*s,.58*s,0xe43b22);
+ b(x,y,z,.46*s,.84*s,.46*s,0xff6530,2);
+ for(const a of sides)b(x,y+a*.39*s,z,.54*s,.10*s,.54*s,gold);
+ b(x,y-.62*s,z,.09,.42*s,.09,0xe8ac33);
+}
+function column(b,x,z,y,h){
+ b(x,y+.18,z,.78,.36,.78,white);
+ b(x,y+h/2,z,.47,h,.47,red);
+ for(const a of [.45,h-.64])b(x,y+a,z,.53,.16,.53,gold);
+ for(let j=0;j<3;j++){
+  b(x,y+h-.48+j*.23,z,.72+j*.35,.20,.55+j*.28,j===1?gold:jade);
+  b(x,y+h-.38+j*.23,z,.48+j*.24,.18,.92+j*.32,j===1?red:blue);
+ }
+}
+function hall(X,Z,W,D,H,A=0,main=false,gate=false){
+ const b=local(X,0,Z,A),p=main?1.65:.85;
+ b(0,p/2,0,W+2.2,p,D+2.2,0xaaa99b);
+ b(0,p-.12,0,W+2.65,.30,D+2.65,white);
+ b(0,p+.02,0,W+1.8,.12,D+1.8,stone);
+ for(let j=0;j<5;j++){
+  const h=p*(5-j)/5;
+  b(0,h/2,D/2+1.45+j*.55,main?6:4,h,.6,j%2?stone:white);
+ }
+ if(!gate){
+  b(0,p+H*.44,0,W-1,H*.88,D-1,0xe4bd80);
+  for(const s of sides){
+   b(0,p+H*.45,s*(D/2-.42),W-1,H*.87,.19,darkRed);
+   b(s*(W/2-.42),p+H*.45,0,.2,H*.87,D-1,red);
+  }
+  const count=main?7:5;
+  for(let i=0;i<count;i++){
+   let x=(i-(count-1)/2)*(W-1)/count,ww=(W-1)/count-.24;
+   for(const s of sides){
+    b(x,p+H*.51,s*(D/2-.29),ww,H*.62,.12,i===Math.floor(count/2)?wood:0xffd891);
+    for(let j=-2;j<=2;j++)b(x+j*ww/5,p+H*.51,s*(D/2-.19),.065,H*.64,.09,darkRed);
+    for(let j=-1;j<=1;j++)b(x,p+H*(.51+j*.19),s*(D/2-.18),ww,.095,.11,red);
+   }
+  }
+ }else{
+  for(const s of sides)b(s*W*.36,p+H*.44,0,W*.24,H*.88,D-.55,darkRed);
+ }
+ const bays=main?6:4;
+ for(let i=0;i<=bays;i++)for(const s of sides)column(b,-W/2+i*W/bays,s*D/2,p,H);
+ for(const s of sides){
+  column(b,s*W/2,0,p,H);
+  b(0,p+H-.2,s*D/2,W+.75,.55,.6,red);
+  b(0,p+H+.09,s*D/2,W+.9,.14,.68,gold);
+  b(s*W/2,p+H-.15,0,.64,.55,D+.5,jade);
+  lantern(b,s*(W/2-.6),p+H-1.15,D/2+.68,main?1.25:1);
+ }
+ b(0,p+H-.76,D/2+.44,main?4.8:3.4,1.12,.25,gold);
+ b(0,p+H-.76,D/2+.6,main?4.54:3.12,.91,.16,0x163f43);
+ roof(b,p+H+.42,W+3.8,D+3.8,main?3.75:2.9,main?11:8,!gate);
+ if(main){
+  const y=p+H+2.55;
+  b(0,y+.62,0,W-3,2.5,D-3,red);
+  for(const s of sides){
+   b(0,y+1.55,s*(D-3)/2,W-2.5,.38,.4,jade);
+   for(let i=-3;i<=3;i++)b(i*2.05,y+.8,s*(D-2.8)/2,.25,1.8,.25,gold);
+  }
+  roof(b,y+2,W+.4,D+.4,4.2,11,true);
+ }
+}
+function pagoda(X,Z,S=1){
+ const b=local(X,0,Z,0,S);
+ for(let i=0;i<3;i++)b(0,.25+i*.45,0,9-i*.65,.5,9-i*.65,i===2?white:stone);
+ for(let floor=0;floor<5;floor++){
+  let y=1.5+floor*4.05,w=6.2-floor*.64;
+  b(0,y+1.3,0,w,2.7,w,0xd8a36a);
+  b(0,y+.12,0,w+.65,.3,w+.65,darkRed);
+  for(const a of sides){
+   for(const c of sides)column(b,a*w/2,c*w/2,y,2.85);
+   for(let j=-1;j<=1;j++){
+    b(j*w*.28,y+1.48,a*(w/2+.04),w*.19,1.38,.13,wood);
+    b(a*(w/2+.04),y+1.48,j*w*.28,.13,1.38,w*.19,wood);
+    b(j*w*.28,y+1.5,a*(w/2+.12),.12,1.28,.08,gold);
+   }
+  }
+  roof(b,y+2.95,w+2.9,w+2.9,2.15,7,floor%2===0);
+ }
+ for(let i=0;i<7;i++)b(0,23+i*.47,0,1.05-i*.12,.5,1.05-i*.12,gold);
+ b(0,26.6,0,.15,1.5,.15,gold);
+}
+// 中轴主殿、四座配殿、山门、双塔与水榭
+hall(0,-13,18,11,6.3,0,true);
+for(const s of sides){
+ hall(s*17,-7,10,6.6,4.4,-s*PI/2);
+ hall(s*17,7,9,6,4.1,-s*PI/2);
+ pagoda(s*22,-22,.91);
+ const b=local(s*27,0,16);
+ b(0,.32,0,7,.7,7,stone);
+ for(const a of sides)for(const c of sides)column(b,a*2.4,c*2.4,.7,3.8);
+ roof(b,4.8,8,8,3.1,8,false);
+ lantern(b,0,3.6,2.5);
+}
+hall(0,16,12,5.4,4.35,0,false,true);
+// 主殿匾额，使用代码绘制文字纹理
+const plaque=document.createElement('canvas');plaque.width=1024;plaque.height=224;
+const ctx=plaque.getContext('2d');ctx.fillStyle='#143c3b';ctx.fillRect(0,0,1024,224);
+ctx.strokeStyle='#eac06a';ctx.lineWidth=10;ctx.strokeRect(8,8,1008,208);
+ctx.fillStyle='#ffe197';ctx.font='bold 166px KaiTi,serif';ctx.textAlign='center';
+ctx.textBaseline='middle';ctx.fillText('云 阙 春 晓',512,118,950);
+const tex=new T.CanvasTexture(plaque);tex.encoding=T.sRGBEncoding;
+const sign=new T.Mesh(new T.PlaneGeometry(4.54,.98),new T.MeshBasicMaterial({map:tex}));
+sign.position.set(0,7.19,-6.78);scene.add(sign);
+// 地基与庭院铺装
+box(0,-1.7,-3,64,3.3,55,0x8c9181,1);
+box(0,-.16,-3,64,.32,55,0x83a16b,1);
+box(0,.015,-1,25,.08,32,0xbdb6a4,1);
+for(let i=-5;i<=5;i++)for(let j=-7;j<=7;j++){
+ box(i*2.18,.075,j*2.08-1,2.13,.07,2.03,pick([0xd3cbb9,0xcac5b5,0xd8d0bf,0xc6c2b4]),1);
+}
+for(let j=-14;j<=22;j++)box(0,.13,j,4.9,.12,.96,j%2?0xe2d9c4:0xd8ceba,1);
+for(const s of sides){
+ box(s*30,-.1,-3,1.2,.55,55,stone);
+ box(s*15.7,.65,-28,30,1.3,.65,0xe0d6bb);
+ box(s*15.7,1.45,-28,30,.35,1.05,blue);
+ for(let j=-12;j<=10;j++){
+  box(s*30,.6,j*2,.65,1.3,.65,white);
+  box(s*30,1.32,j*2,.85,.22,.85,stone);
+ }
+ box(s*30,.85,-2,.35,.25,45,white);
+ for(let j=0;j<7;j++){
+  const z=-3+j*2.6;
+  box(s*5.1,.65,z,.25,1.3,.25,white);
+  box(s*5.1,1.32,z,.4,.24,.4,stone);
+ }
+ box(s*5.1,.9,4.8,.2,.18,15.6,white);
+}
+// 水面、倒影色块与石拱桥
+const water=new T.Mesh(new T.PlaneGeometry(330,330),new T.MeshPhongMaterial({
+ color:0x67b6b1,shininess:65,specular:0xb7e6de}));
+water.rotation.x=-PI/2;water.position.y=-1.22;water.receiveShadow=true;scene.add(water);
+box(0,-2.1,43,43,2,13,0x829b70,1);
+box(0,-1.04,43,6,.17,13,stone,1);
+for(let i=0;i<=24;i++){
+ const t=i/24,z=23.3+i*.58,y=.05+2.1*sin(t*PI)-t*1.05;
+ box(0,y-.24,z,5.6,.5,.6,i%2?white:stone);
+ for(const s of sides){
+  box(s*2.65,y-.48,z,.45,.96,.61,0xb1aea2);
+  box(s*2.56,y+.88,z,.22,.23,.64,white);
+  if(i%3===0){
+   box(s*2.56,y+.52,z,.37,1.25,.4,stone);
+   box(s*2.56,y+1.21,z,.5,.24,.5,white);
+  }
+ }
+}
+for(let i=0;i<450;i++){
+ const x=rand()*145-72,z=rand()*120-60;
+ if(Math.abs(x)<32&&z<25&&z>-31)continue;
+ box(x,-1.194,z,.5+rand()*3,.025,.08+rand()*.15,pick([0x95d2c5,0x86c9c0,0x5caaa9]),1);
+}
+// 体素樱花与松柏
+function tree(x,z,s=1,pink=true,y=0){
+ const b=local(x,y,z,rand()*PI,s);
+ for(let i=0;i<5;i++)b(i*.1,i*.75+.4,0,.62-i*.045,.82,.62-i*.045,wood);
+ if(!pink){
+  for(let i=0;i<5;i++){
+   const w=4.5-i*.74;
+   b(0,2.5+i*.86,0,w,1.08,w, pick([0x326952,0x427c59,0x285f50]));
+   b(0,2.95+i*.86,0,w*.76,.6,w*.76,0x50845c);
+  }return;
+ }
+ for(let a=0;a<5;a++){
+  const angle=a*2.4,x1=cos(angle),z1=sin(angle);
+  for(let j=0;j<3;j++)b(.3+x1*j*.54,2.5+j*.55,z1*j*.54,.45,.7,.45,wood);
+  const cx=x1*1.7,cz=z1*1.7,cy=4+rand()*1.3;
+  for(let i=0;i<18;i++){
+   let dx=rand()*3-1.5,dz=rand()*3-1.5;
+   let dy=rand()*1.5-(dx*dx+dz*dz)*.2;
+   b(cx+dx,cy+dy,cz+dz,.72+rand()*.8,.65+rand()*.65,.8+rand()*.72,
+    pick([0xf7a9b7,0xf6bdc6,0xffd5d5,0xef91a7,0xfbc8cd]));
+  }
+ }
+}
+for(const s of sides){
+ for(const [x,z,k] of [[9,8,.85],[10,-3,.76],[24,3,1.1],[24,11,.83],[9,19,.9],[17,20,1.08],[27,-11,.9],[10,-23,1.1]])tree(s*x,z,k);
+ for(let i=0;i<14;i++)tree(s*(25+rand()*4),-25+rand()*34,.55+rand()*.6,false);
+ tree(s*11,42,1.12,true,-1);
+ for(let i=0;i<5;i++){
+  const x=s*(7+rand()*15),z=39+rand()*8;
+  box(x,-.85,z,2+rand()*2,.6+rand(),1+rand()*2,0x788a75);
+ }
+ for(let j=0;j<4;j++){
+  const x=s*7,z=-1+j*5;
+  box(x,.3,z,.95,.55,.95,stone);
+  box(x,1.1,z,.42,1.4,.42,0x7d8174);
+  box(x,1.85,z,.87,.74,.87,0xffd179,2);
+  box(x,2.32,z,1.28,.23,1.28,blue);
+  box(x,2.54,z,.65,.25,.65,jade);
+  box(x,2.78,z,.25,.26,.25,gold);
+ }
+}
+// 远山与云海
+for(let i=0;i<62;i++){
+ const a=i*2.4,r=66+rand()*60,x=cos(a)*r,z=sin(a)*r;
+ const h=8+rand()*32,w=10+rand()*21;
+ const c=pick([0x749e94,0x85a89b,0x6c928a,0x92afa0]);
+ for(let j=0;j<9;j++){
+  const f=1-j/10;
+  box(x+sin(j*.6)*2,j*h/9-2,z+j*.5,w*f,h/8+1,w*f*.85,c,1);
+ }
+}
+for(let i=0;i<38;i++){
+ const x=rand()*200-100,z=-40-rand()*65,y=12+rand()*29;
+ for(let j=0;j<6;j++)box(x+j*3,y+rand()*1.1,z+rand()*3,5+rand()*7,1+rand()*1.6,3+rand()*3,0xeff4ed,2);
+}
+for(let i=0;i<1100;i++){
+ const x=rand()*58-29,z=rand()*50-26;
+ if(Math.abs(x)<11&&z<15)continue;
+ box(x,.1,z,.15+rand()*.3,.12+rand()*.32,.17+rand()*.26,pick([0x648950,0x98b866,0xd7c479,0xf6afba]),1);
+}
+flush();
+// 动态花瓣
+const petals=new T.InstancedMesh(cube,new T.MeshLambertMaterial({color:0xffbdce}),300);
+petals.frustumCulled=false;scene.add(petals);
+const seeds=Array.from({length:300},()=>[rand()*55-28,rand()*12,rand()*51-26,rand()*6,rand()*.6+.45]);
+// 水面波光
+const glints=new T.InstancedMesh(cube,new T.MeshBasicMaterial({color:0xd9f3dc}),130);
+glints.frustumCulled=false;scene.add(glints);
+const waves=Array.from({length:130},()=>[rand()*100-50,25+rand()*34,rand()*6]);
+// 飞鸟由躯干与两翼组成
+const birds=[],birdMat=new T.MeshLambertMaterial({color:0x3f5555});
+for(let i=0;i<9;i++){
+ const bird=new T.Group(),wings=[];
+ const body=new T.Mesh(cube,birdMat);body.scale.set(.22,.2,.8);bird.add(body);
+ for(const s of sides){
+  const pivot=new T.Group(),wing=new T.Mesh(cube,birdMat);
+  wing.position.x=s*.46;wing.scale.set(.95,.09,.35);
+  pivot.add(wing);bird.add(pivot);wings.push(pivot);
+ }
+ scene.add(bird);birds.push({bird,wings});
+}
+// 交互和自适应
+const tour=document.getElementById('tour');
+function toggleTour(on){controls.autoRotate=on;tour.classList.toggle('active',on);tour.textContent=on?'暂停巡游':'自动巡游'}
+tour.onclick=()=>toggleTour(!controls.autoRotate);
+document.getElementById('reset').onclick=()=>{toggleTour(false);home()};
+document.getElementById('view').onclick=()=>{toggleTour(false);setView(8,9,24,6,-10)};
+controls.addEventListener('start',()=>toggleTour(false));
+addEventListener('resize',()=>{
+ camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.65));
+});
+const clock=new T.Clock();
+function animate(){
+ requestAnimationFrame(animate);
+ const t=clock.getElapsedTime();
+ seeds.forEach(([x,y,z,a,v],i)=>{
+  tmp.position.set(x+sin(t*.6+a)*1.45,((y-t*v)%12+12)%12-.15,z+cos(t*.4+a));
+  tmp.rotation.set(t*1.4+a,t*.7+a,t+a);tmp.scale.set(.13,.026,.085);
+  tmp.updateMatrix();petals.setMatrixAt(i,tmp.matrix);
+ });
+ petals.instanceMatrix.needsUpdate=true;
+ waves.forEach(([x,z,a],i)=>{
+  tmp.position.set(x+sin(t*.42+a)*.65,-1.17,z);
+  tmp.rotation.set(0,0,0);tmp.scale.set(.12+.95*Math.pow(sin(t*.8+a),4),.018,.065);
+  tmp.updateMatrix();glints.setMatrixAt(i,tmp.matrix);
+ });
+ glints.instanceMatrix.needsUpdate=true;
+ birds.forEach(({bird,wings},i)=>{
+  const a=t*.087+i*.16,r=29+i*.8;
+  bird.position.set(cos(a)*r,20+sin(t*.5+i)*.8+i*.6,sin(a)*r-8);
+  bird.rotation.y=-a;
+  wings[0].rotation.z=sin(t*5+i)*.55;wings[1].rotation.z=-wings[0].rotation.z;
+ });
+ controls.update();renderer.render(scene,camera);
+}
+animate();
+</script>
+</body>
+</html>

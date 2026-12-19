@@ -3,8 +3,8 @@
 
 import React, {memo, useCallback, useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {Activity, ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, Clock3, Code2, Droplets, Expand, ExternalLink, FileText, FlaskConical, Gauge, Languages, LoaderCircle, Moon, Palette, Pause, Play, RefreshCw, Search, ShieldCheck, Sun, TriangleAlert, X, XCircle} from 'lucide-react';
-import {accountCategory, accountPage, answerText, candyAnswers, CATEGORIES, drawingPreview, filterDrawingRows, groupTiers, latest, logicStats, questionResult, responseExcerpt, resultLabel, showCandyMeme, stageLabel} from './view-model.js';
+import {Activity, ArrowRight, CheckCircle2, ChevronDown, Clock3, Code2, Droplets, Expand, ExternalLink, FileText, FlaskConical, Languages, LoaderCircle, Moon, Palette, Pause, Play, RefreshCw, Search, Sparkles, Sun, TriangleAlert, X, XCircle} from 'lucide-react';
+import {accountState, anomalies, answerText, bankPrompts, candyAnswers, filterAccounts, filterDrawingRows, gallery, groupRows, latest, liveFeed, logicStats, modelColumns, modelLabel, multLabel, overallStats, questionResult, responseExcerpt, resultLabel, showCandyMeme, sortGroupRows, stageLabel, tileStats} from './view-model.js';
 import {controlLabel, controlMessage, mergeMonitorState, setMonitorPaused} from './control-client.js';
 import {readRun} from './run-client.js';
 import {artifactUrl, isStaticDemo, stateUrl} from './endpoints.js';
@@ -26,8 +26,8 @@ const locale = () => document.documentElement.lang === 'en' ? 'en-US' : 'zh-CN';
 const date = (value, options={}) => new Date(value*1000).toLocaleString(locale(),{timeZone:'Asia/Shanghai',hour12:false,...options});
 const clock = value => date(value,{hour:'2-digit',minute:'2-digit'});
 const duration = value => {if(value==null)return '--';const seconds=Math.round(value);return seconds<60?`${seconds}s`:`${Math.floor(seconds/60)}m ${seconds%60}s`;};
-const tierOf = name => { const s=String(name||'?'); const base=s.includes(' · ')?s.split(' · ')[0]:(s.includes('-')?s.split('-')[0]:s); return base.trim()||'?'; };
 const count = rows => ({pass:rows.filter(r=>r.status==='pass').length,fail:rows.filter(r=>r.status==='fail').length,error:rows.filter(r=>r.status==='error').length,quota:rows.filter(r=>r.status==='quota').length,active:rows.filter(r=>['running','pending'].includes(r.status)).length});
+const SLOT_WINDOW = 48;
 
 function Status({status,kind,row}) {
   const Icon = status==='pass'?CheckCircle2:status==='fail'?XCircle:status==='error'?TriangleAlert:status==='running'||status==='pending'?LoaderCircle:Clock3;
@@ -103,32 +103,6 @@ function CandyPreview({row,onDetail,onDrawing}) {
   </section>;
 }
 
-const Account=memo(function Account({account,onDetail,controlsEnabled,onControl,controlling,drawingFilter,promptTitles,showAxis=true}) {
-  const [selected,setSelected]=useState(null);
-  const drawings=filterDrawingRows(account.history.drawing, drawingFilter);
-  const preview=drawingPreview(drawings,selected?.kind==='drawing'?selected.id:null), art=preview.art;
-  const candy=selected?.kind==='candy'&&account.history.candy.find(row=>row.id===selected.id);
-  const c=latest(account.history.candy), d=latest(account.history.drawing);
-  useEffect(()=>{setSelected(current=>current?.kind==='drawing'?null:current);},[d?.id,d?.status]);
-  const state=account.paused?'paused':account.configured===false?'unconfigured':[c,d].some(r=>r?.status==='error')?'error':[c,d].some(r=>r?.status==='fail')?'fail':[c,d].some(r=>r?.status==='quota')?'quota':[c,d].some(r=>['running','pending'].includes(r?.status))?'running':c?.status==='pass'&&d?.status==='pass'?'pass':'empty';
-  const kindLabel=(()=>{const group=CATEGORIES.find(item=>item.id===accountCategory(account));return group?tr(group.labelKey):tr('account.typeUnsynced');})();
-  // v9 lane row: identity, both timelines and the artwork thumb share one aligned
-  // grid line across all 16 lanes; the candy answer sheet expands below the row.
-  return <article className={`account lane ${state}`} data-account-id={account.id}>
-    <div className="lane-grid">
-      <div className="lane-id"><span className={`account-indicator ${state}`}/><div className="lane-title"><h2 title={kindLabel}>{account.name}</h2><span className="model-name">{account.model||tr('account.modelUnset')}</span></div><Status status={state}/><div className="lane-actions">{account.effort&&<span className="effort">{account.effort.toUpperCase()}</span>}{showCandyMeme(account.history.candy)&&<img className="candy-stamp" src={droolingMeme} width="60" height="60" alt={tr('meme.alt')} title={tr('meme.alt')} loading="lazy" decoding="async"/>}<button className={`account-control ${account.paused?'start':''}`} title={controlsEnabled?controlLabel(account.paused):tr('account.controlDisabled')} aria-label={controlLabel(account.paused)} aria-busy={Boolean(controlling)} disabled={!controlsEnabled||controlling} onClick={()=>onControl(account)}>{controlling?<LoaderCircle size={15} className="spin"/>:account.paused?<Play size={15}/>:<Pause size={15}/>}<span>{controlLabel(account.paused)}</span></button></div></div>
-      <div className="lane-tests"><TestRow kind="candy" rows={account.history.candy} selected={candy?.id} onSelect={r=>setSelected({kind:'candy',id:r.id})} axis={showAxis}/><TestRow kind="drawing" rows={drawings} selected={candy?null:art?.id} onSelect={r=>setSelected({kind:'drawing',id:r.id})} promptTitles={promptTitles} axis={showAxis}/></div>
-      <div className="lane-art"><div className="preview-heading"><span>{tr(preview.selected?'art.selected':preview.previous?'art.previous':'art.latest')}</span><span>{art?`${clock(art.slot)} · ${duration(art.duration)}`:tr('art.none')}</span></div>
-        {art?.status==='pass'?<button className="preview-button" onClick={()=>onDetail(art.id,'preview')} title={tr('art.expand')}><ArtFrame id={art.id}/><span className="expand-label"><Expand size={16}/>{tr('art.expand')}</span></button>:<button className={`preview-empty ${art?.status||''}`} disabled={!art?.id} onClick={()=>onDetail(art.id,'detail')}>{art?.status==='error'?<TriangleAlert size={26}/>:['running','pending'].includes(art?.status)?<LoaderCircle size={26} className={art?.status==='running'?'spin':''}/>:<Palette size={26}/>}<strong>{art?statusText(art.status):tr('art.empty')}</strong><span>{art?.error||(art?.status==='running'?tr('art.running'):art?.status==='pending'?tr('art.pending'):art?.status==='quota'?tr('art.quota'):tr('art.noneRound'))}</span></button>}
-        {preview.previous&&d&&<button className="preview-current" onClick={()=>onDetail(d.id,'detail')}><span>{tr('art.round')}</span><Status status={d.status} kind="drawing"/>{d.status==='error'&&<span className="preview-error-code">{d.error_code}</span>}</button>}
-        {art?.status==='pass'&&<DrawingSignals key={art.id} signals={art.drawing_signals} compact/>}
-      </div>
-    </div>
-    <RoutingStatus routing={account.routing} circuit={account.circuit}/>
-    {candy&&<div className="lane-expansion"><CandyPreview key={candy.id} row={candy} onDetail={onDetail} onDrawing={()=>setSelected(null)}/></div>}
-  </article>;
-});
-
 function RequestContext({detail}) {
   const requests=(detail.attempt_log||[]).filter(a=>a.request_id);
   if(!requests.length)return null;
@@ -157,7 +131,7 @@ function Modal({selection,onClose,data}) {
   useEffect(()=>{dialog.current?.showModal();return()=>{dialog.current?.close();returnFocus.current?.focus();};},[]);
   useEffect(()=>{if(selection.type==='prompts')return;const ctl=new AbortController();readRun(selection.id,ctl.signal).then(result=>{if(!ctl.signal.aborted)setDetail(result);}).catch(e=>{if(!ctl.signal.aborted)setError(e.message);});return()=>ctl.abort();},[selection]);
   const title=selection.type==='prompts'?tr('modal.rules'):detail?.name||tr('modal.record');
-  return <dialog ref={dialog} className={tab==='preview'?'dialog fullscreen':'dialog'} onCancel={e=>{e.preventDefault();onClose();}} onClick={e=>{if(e.target===dialog.current)onClose();}}><div className="dialog-shell"><header className="dialog-header"><div><h2>{title}</h2>{detail&&<span>{tr(detail.kind==='candy'?'kind.candy':'kind.drawing')} · {date(detail.slot,{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})} · {detail.model} {detail.effort||''}</span>}</div><IconButton title={tr('modal.close')} onClick={onClose}><X size={20}/></IconButton></header>
+  return <dialog ref={dialog} className={tab==='preview'?'dialog fullscreen':'dialog'} onCancel={e=>{e.preventDefault();onClose();}} onClick={e=>{if(e.target===dialog.current)onClose();}}><div className="dialog-shell"><header className="dialog-header"><div><h2>{title}</h2>{detail&&<span>{tr(detail.kind==='candy'?'kind.candy':'kind.drawing')} · {date(detail.slot,{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})} · {detail.model} {detail.effort||''}</span>}</div><div className="dialog-header-actions">{detail?.artifact_url&&<a className="text-button dialog-art-link" href={artifactUrl(detail.id)} target="_blank" rel="noreferrer"><ExternalLink size={14}/>{tr('mx.openArt')}</a>}<IconButton title={tr('modal.close')} onClick={onClose}><X size={20}/></IconButton></div></header>
       {selection.type==='prompts'?<div className="dialog-content">
         <h3>{tr('rules.candy.heading')}</h3><p>{tr('rules.candy.body')}</p>
         <p>{tr('rules.candy.judge')}</p>
@@ -189,33 +163,213 @@ function LanguageSwitch() {
   return <div className="lang-switch" role="group" aria-label={tr('app.language')}><Languages size={15} aria-hidden="true"/>{LANGUAGES.map(item=><button key={item.id} type="button" className={language===item.id?'active':''} aria-pressed={language===item.id} title={item.label} onClick={()=>setLanguage(item.id)}>{item.short}</button>)}</div>;
 }
 
+function Spark({ticks}) {
+  return <span className="mx-spark" aria-hidden="true">{ticks.map((status,index)=><i key={index} className={status}/>)}</span>;
+}
+
+function KpiBand({data, columns, focused, onFocus}) {
+  const overall = overallStats(data);
+  const slots = new Set(data.accounts.flatMap(account=>account.history.candy.map(row=>row.slot))).size;
+  return <section className="mx-kpi" aria-label={tr('mx.overall')}>
+    <div className="mx-kpi-overall">
+      <span>{tr('mx.overall')}</span>
+      <strong className={overall.rate==null?'placeholder':''}>{overall.rate==null?'—':overall.rate+'%'}</strong>
+      <small>{tr('mx.window')}</small>
+    </div>
+    <div className="mx-kpi-models">
+      {columns.map(column=><button key={column.id} type="button" className={`mx-kpi-model ${focused===column.id?'active':''}`} aria-pressed={focused===column.id} onClick={()=>onFocus(focused===column.id?null:column.id)}>
+        <span className="mx-kpi-model-name">{column.name}{column.isNew&&<em>{tr('mx.newBank')}</em>}</span>
+        <strong>{column.avg==null?'—':column.avg+'%'}</strong>
+        <small>{tr('mx.modelAvg')}</small>
+      </button>)}
+    </div>
+    <div className="mx-kpi-meta">
+      <strong>{data.accounts.length}</strong>
+      <span>{tr('mx.targetsUnit')}</span>
+      <small>{tr('mx.slots',{n:slots||SLOT_WINDOW})}</small>
+    </div>
+  </section>;
+}
+
+function Gallery({items, onOpen, onAll}) {
+  const featured = items[0];
+  const rest = items.slice(1,5);
+  return <section className="mx-gallery">
+    <div className="section-head"><h2>{tr('mx.gallery')}</h2><button className="link-btn" onClick={onAll}>{tr('mx.allWorks')}<ArrowRight size={14}/></button></div>
+    {!featured?<div className="mx-gallery-empty"><Palette size={22}/><p>{tr('mx.galleryEmpty')}</p></div>:<div className="mx-gallery-body">
+      <button className="mx-featured" onClick={()=>onOpen(featured)}>
+        <div className="mx-art"><ArtFrame id={featured.run.id} title={featured.title}/></div>
+        <span className="mx-zoom"><Expand size={14}/>{tr('mx.openArt')}</span>
+        <div className="mx-featured-caption"><strong>{featured.title}</strong><span>{featured.modelName} · {featured.groupLabel} · {clock(featured.slot)}</span></div>
+      </button>
+      <div className="mx-gallery-grid">
+        {rest.map(item=><button key={item.run.id} className="mx-gallery-item" onClick={()=>onOpen(item)}>
+          <div className="mx-art"><ArtFrame id={item.run.id} title={item.title}/></div>
+          <span className="mx-zoom small"><Expand size={12}/></span>
+          <div className="mx-item-caption"><strong>{item.title}</strong><span>{item.modelName} · {item.groupLabel} · {clock(item.slot)}</span></div>
+        </button>)}
+      </div>
+    </div>}
+  </section>;
+}
+
+function GroupTile({row, onOpen, showAxis}) {
+  if (!row.account) return <div className="mx-tile ghost"><span className="mx-tile-group">{row.label}</span><span className="mx-mult">{multLabel(row.multiplier)}</span><em>{tr('mx.unsupported')}</em></div>;
+  const stats = tileStats(row.account);
+  const state = accountState(row.account);
+  return <button className={`mx-tile ${stats.status} ${state}`} onClick={()=>onOpen(row.account)} title={`${row.label} · ${row.account.model}`}>
+    <div className="mx-tile-top">
+      <span className="mx-tile-group">{row.label}</span>
+      <span className="mx-mult">{multLabel(row.multiplier)}</span>
+      <strong className={stats.rate==null?'placeholder':''}>{stats.rate==null?'—':stats.rate+'%'}</strong>
+    </div>
+    <div className="mx-tile-bottom">
+      <Spark ticks={stats.spark}/>
+      {row.account.paused
+        ? <span className="mx-paused">{tr('mx.paused')}</span>
+        : <i className={`mx-dot ${stats.status}`} title={tr(stats.status==='stable'?'mx.stable':'mx.fluctuating')}/>}
+    </div>
+    {showAxis && <div className="mx-tile-axis"><span>{tr('timeline.windowSlots',{n:SLOT_WINDOW})}</span></div>}
+  </button>;
+}
+
+function ModelColumn({column, data, focused, onFocus, onOpen, sort, direction, filtered}) {
+  // A search must not turn every non-matching group into a dashed "not open"
+  // cell: those rows describe the product matrix, not the filtered result.
+  const rows = sortGroupRows(groupRows(column.accounts, column.id), sort, direction)
+    .filter(row => row.account || !filtered);
+  const bank = bankPrompts(data, column.id);
+  return <section className={`mx-model ${column.isNew?'is-new':''} ${focused&&focused!==column.id?'dim':''} ${focused===column.id?'focused':''}`}>
+    <button className="mx-model-head" onClick={()=>onFocus(focused===column.id?null:column.id)}>
+      <div className="mx-model-title"><h2>{column.name}</h2><span>{column.code}</span></div>
+      <div className="mx-model-avg"><span>{tr('mx.modelAvg')}</span><strong>{column.avg==null?'—':column.avg+'%'}</strong></div>
+    </button>
+    {column.isNew && <div className="mx-bank-chip"><Sparkles size={13}/>{tr('mx.newBank')}</div>}
+    <div className="mx-tiles">
+      {rows.map((row,index)=><GroupTile key={row.group} row={row} onOpen={onOpen} showAxis={index===rows.length-1}/>)}
+    </div>
+    {bank.length>0 && <div className="mx-bank-list">{bank.map(prompt=><span key={prompt.id} title={prompt.title}>{prompt.short}</span>)}</div>}
+  </section>;
+}
+
+function LiveRail({data, accounts, drawingFilter, onDrawingFilter, query, onQuery, sort, direction, onSort, onRules}) {
+  const feed = liveFeed(accounts, 6);
+  const issues = anomalies(accounts, 2);
+  const prompts = data.drawings || [];
+  return <aside className="mx-rail">
+    <div className="mx-rail-card mx-tools">
+      <label className="search"><Search size={15}/><input type="search" placeholder={tr('mx.search')} aria-label={tr('mx.search')} value={query} onChange={event=>onQuery(event.target.value)}/></label>
+      <label className="filter"><select aria-label={tr('mx.sort')} value={sort} onChange={event=>onSort(event.target.value)}><option value="group">{tr('mx.sort.group')}</option><option value="rate">{tr('mx.sort.rate')}</option><option value="stability">{tr('mx.sort.stability')}</option><option value="priority">{tr('mx.sort.priority')}</option><option value="cost">{tr('mx.sort.cost')}</option></select><ChevronDown size={14}/></label>
+      <label className="filter"><select aria-label={tr('mx.sort')} value={direction} onChange={event=>onSort(sort, event.target.value)}><option value="desc">{tr('mx.desc')}</option><option value="asc">{tr('mx.asc')}</option></select><ChevronDown size={14}/></label>
+    </div>
+    {prompts.length>1&&<div className="mx-rail-card">
+      <h3>{tr('rail.drawings')}</h3>
+      <div className="mx-chips">
+        <button className={drawingFilter==='all'?'active':''} aria-pressed={drawingFilter==='all'} onClick={()=>onDrawingFilter('all')}>{tr('drawingFilter.all')}</button>
+        {prompts.map(prompt=><button key={prompt.id} className={drawingFilter===prompt.id?'active':''} aria-pressed={drawingFilter===prompt.id} onClick={()=>onDrawingFilter(prompt.id)}>{prompt.short}</button>)}
+      </div>
+    </div>}
+    <div className="mx-rail-card">
+      <h3>{tr('mx.legend')}</h3>
+      <div className="mx-legend">{['pass','fail','error','quota','running','empty'].map(status=><span key={status}><i className={`dot ${status}`}/>{statusText(status)}</span>)}</div>
+      <button className="text-button mx-rules" onClick={onRules}><FileText size={13}/>{tr('overview.rules')}</button>
+    </div>
+    <div className="mx-rail-card">
+      <h3><Activity size={14}/>{tr('mx.live')}<span>{tr('mx.liveSub',{n:feed.length})}</span></h3>
+      <ul className="mx-feed">{feed.map((item,index)=><li key={`${item.run.id}-${index}`}>
+        <span className="mx-feed-time">{clock(item.run.slot)}</span>
+        <span className="mx-feed-what"><b>{item.groupLabel}</b> · {item.modelName}</span>
+        <span className={`mx-feed-status ${item.status}`}>{item.status==='pass'?<CheckCircle2 size={13}/>:<XCircle size={13}/>}{tr(item.status==='pass'?'mx.pass':'mx.fail')}</span>
+      </li>)}</ul>
+    </div>
+    {issues.length>0&&<div className="mx-rail-card warn">
+      <h3><TriangleAlert size={14}/>{tr('mx.anomalies')}<span>{tr('mx.anomaliesSub',{n:issues.length})}</span></h3>
+      <ul className="mx-anomalies">{issues.map((item,index)=><li key={`${item.account.id}-${index}`}>
+        <span className="mx-feed-time">{clock(item.slot)}</span>
+        <div><strong>{item.modelName} · {item.groupLabel}</strong><span>{tr(item.status==='fail'?'mx.fail':'status.'+item.status)}</span></div>
+      </li>)}</ul>
+    </div>}
+    {data.costs && <CostSummary data={data}/>}
+  </aside>;
+}
+
+function DetailDrawer({account, data, drawingFilter, onDrawingFilter, onOpenRun, onClose, controlsEnabled, controlling, onControl}) {
+  const dialog = useRef(null);
+  const [selectedCandy, setSelectedCandy] = useState(null);
+  useEffect(()=>{dialog.current?.showModal();return()=>dialog.current?.close();},[]);
+  useEffect(()=>{setSelectedCandy(null);},[account.id]);
+  const stats = tileStats(account);
+  const candyRows = account.history.candy;
+  const drawings = filterDrawingRows(account.history.drawing, drawingFilter);
+  const candy = selectedCandy && candyRows.find(row=>row.id===selectedCandy) || latest(candyRows);
+  const bank = bankPrompts(data, account.model);
+  const promptTitles = Object.fromEntries((data.drawings||[]).map(prompt=>[prompt.id, prompt.short]));
+  return <dialog ref={dialog} className="mx-drawer" onCancel={event=>{event.preventDefault();onClose();}} onClick={event=>{if(event.target===dialog.current)onClose();}}>
+    <div className="mx-drawer-shell">
+      <header className="mx-drawer-head">
+        <div>
+          <span className="mx-kicker">{tr('mx.drawer')}</span>
+          <h2>{account.group_label || account.name} × {modelLabel(account.model)}</h2>
+          <p>{tr('mx.weight')} {account.multiplier!=null?multLabel(account.multiplier):'—'} · {tr('mx.lastSlots',{n:SLOT_WINDOW})}</p>
+        </div>
+        <div className="dialog-header-actions">
+          <span className={`mx-status-pill ${stats.status}`}>{tr(stats.status==='stable'?'mx.stable':stats.status==='paused'?'mx.paused':'mx.fluctuating')}</span>
+          <button className={`account-control ${account.paused?'start':''}`} disabled={!controlsEnabled||controlling} onClick={()=>onControl(account)}>{controlling?<LoaderCircle size={15} className="spin"/>:account.paused?<Play size={15}/>:<Pause size={15}/>}<span>{controlLabel(account.paused)}</span></button>
+          <IconButton title={tr('modal.close')} onClick={onClose}><X size={18}/></IconButton>
+        </div>
+      </header>
+      <div className="mx-drawer-body">
+        <div className="mx-drawer-rate"><strong>{stats.rate==null?'—':stats.rate+'%'}</strong><span>{tr('mx.overall')}</span></div>
+        <TestRow kind="candy" rows={candyRows} selected={candy?.id} onSelect={row=>setSelectedCandy(row.id)} axis={false}/>
+        <TestRow kind="drawing" rows={drawings} selected={null} onSelect={row=>onOpenRun(row.id,'preview')} promptTitles={promptTitles} axis={false}/>
+        {bank.length>0&&<section className="mx-drawer-section"><h3>{tr('rail.drawings')}</h3><div className="mx-chips">{[{id:'all',short:tr('drawingFilter.all')},...bank].map(prompt=><button key={prompt.id} className={drawingFilter===prompt.id?'active':''} aria-pressed={drawingFilter===prompt.id} onClick={()=>onDrawingFilter(prompt.id)}>{prompt.short}</button>)}</div></section>}
+        {candy?.id&&<CandyPreview key={candy.id} row={candy} onDetail={onOpenRun} onDrawing={()=>setSelectedCandy(null)}/>}
+        <RoutingStatus routing={account.routing} circuit={account.circuit}/>
+        <footer className="mx-drawer-foot">
+          <button className="ghost-btn" onClick={()=>onOpenRun(candy?.id||account.history.candy.at(-1)?.id,'detail')}>{tr('mx.fullRecord')}</button>
+          <button className="primary-btn" onClick={onClose}>{tr('modal.close')}</button>
+        </footer>
+      </div>
+    </div>
+  </dialog>;
+}
+
+function WorksDialog({open, items, onClose, onOpen}) {
+  const dialog = useRef(null);
+  useEffect(()=>{
+    const node = dialog.current;
+    if(!node) return undefined;
+    if(open && !node.open) node.showModal();
+    if(!open && node.open) node.close();
+    return ()=>node.close();
+  },[open]);
+  return <dialog ref={dialog} className="mx-works" onCancel={event=>{event.preventDefault();onClose();}} onClick={event=>{if(event.target===dialog.current)onClose();}}>
+    <div className="mx-works-shell">
+      <header><div><span className="mx-kicker">{tr('mx.works')}</span><h2>{tr('mx.works')}</h2><p>{tr('mx.worksSub')}</p></div><IconButton title={tr('modal.close')} onClick={onClose}><X size={18}/></IconButton></header>
+      <div className="mx-works-grid">{items.map(item=><button key={item.run.id} onClick={()=>onOpen(item)}>
+        <div className="mx-art"><ArtFrame id={item.run.id} title={item.title}/></div>
+        <strong>{item.title}</strong><span>{item.modelName} · {item.groupLabel} · {clock(item.slot)}</span>
+      </button>)}</div>
+    </div>
+  </dialog>;
+}
+
 function App() {
-  const [data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(false),[selection,setSelection]=useState(null),[query,setQuery]=useState(''),[filter,setFilter]=useState('all'),[page,setPage]=useState(1),[tick,setTick]=useState(Date.now());
-  const mounted=useRef(true),pending=useRef(null);
+  const [data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(false),[selection,setSelection]=useState(null);
+  const [query,setQuery]=useState(''),[tick,setTick]=useState(Date.now());
   const [toast,setToast]=useState(null),[busyControls,setBusyControls]=useState({});
-  const [drawingFilter,setDrawingFilter]=useState('all'),[activeTier,setActiveTier]=useState(null);
-  const [activeView,setActiveView]=useState(viewFromHash);
+  const [drawingFilter,setDrawingFilter]=useState('all'),[activeView,setActiveView]=useState(viewFromHash);
+  const [focused,setFocused]=useState(null),[drawer,setDrawer]=useState(null),[worksOpen,setWorksOpen]=useState(false);
+  const [sort,setSort]=useState('group'),[direction,setDirection]=useState('asc');
+  const mounted=useRef(true),pending=useRef(null);
   const controlRequests=useRef(new Set()),toastSerial=useRef(0);
   const closeToast=useCallback(()=>setToast(null),[]);
   const openDetail=useCallback((id,tab)=>setSelection({id,tab}),[]);
   const refresh=useCallback(async()=>{if(pending.current)return;const ctl=new AbortController();pending.current=ctl;setLoading(true);try{const r=await fetch(stateUrl(),{signal:ctl.signal,cache:'no-store'});if(!r.ok)throw Error(tr('error.unavailable'));const result=await r.json();if(mounted.current){setData(current=>mergeMonitorState(current,result));setError('');}}catch(e){if(mounted.current&&e.name!=='AbortError')setError(tr('error.stale'));}finally{pending.current=null;if(mounted.current)setLoading(false);}},[]);
   useEffect(()=>{mounted.current=true;refresh();const a=setInterval(()=>{if(!document.hidden)refresh();},30000);const b=setInterval(()=>setTick(Date.now()),1000);return()=>{mounted.current=false;clearInterval(a);clearInterval(b);pending.current?.abort();};},[refresh]);
   useEffect(()=>{try{history.replaceState(null,'',activeView==='selftest'?'#selftest':location.pathname+location.search+'#board');}catch(e){}},[activeView]);
-  // Arrow keys walk the two views, like the record dialog's tabs.
   const viewKeys=event=>{const index=VIEWS.indexOf(activeView),next=event.key==='ArrowRight'?(index+1)%VIEWS.length:event.key==='ArrowLeft'?(index+VIEWS.length-1)%VIEWS.length:event.key==='Home'?0:event.key==='End'?VIEWS.length-1:null;if(next==null)return;event.preventDefault();setActiveView(VIEWS[next]);document.getElementById('tab-'+VIEWS[next])?.focus();};
   const notify=useCallback(message=>{if(mounted.current)setToast({id:++toastSerial.current,kind:'success',message});},[]);
-  // Scrollspy: the left rail follows the tier section currently on screen.
-  useEffect(()=>{
-    if(!data) return;
-    const sections=[...document.querySelectorAll('.tier-section')];
-    if(!sections.length) return;
-    const observer=new IntersectionObserver(entries=>{
-      const visible=entries.filter(e=>e.isIntersecting).sort((a,b)=>a.boundingClientRect.top-b.boundingClientRect.top)[0];
-      if(visible) setActiveTier(visible.target.dataset.tier||null);
-    },{rootMargin:'-15% 0px -65% 0px'});
-    sections.forEach(section=>observer.observe(section));
-    return ()=>observer.disconnect();
-  },[data]);
   const control=useCallback(async account=>{
     if(controlRequests.current.has(account.id))return;
     controlRequests.current.add(account.id);setBusyControls(current=>({...current,[account.id]:true}));
@@ -228,72 +382,37 @@ function App() {
   if(!data)return <main className="boot"><Droplets size={36}/><h1>{FALLBACK_TITLE}</h1>{error?<><p>{error}</p><button className="command" onClick={refresh}><RefreshCw size={16}/>{tr('app.reconnect')}</button></>:<p><LoaderCircle size={17} className="spin"/>{tr('app.loading')}</p>}</main>;
   const controlsEnabled=Boolean(data.controls_enabled)&&!isStaticDemo();
   const cadenceMinutes=Math.max(1,Math.round((data.schedule?.regular_seconds||600)/60));
-  const tierStatsServer=data.tier_stats||{tiers:[],overall:{rate:null,samples:0}};
-  const rate=tierStatsServer.overall.rate;
-  const allSlots=[...new Set(data.accounts.flatMap(a=>a.history.candy.map(r=>r.slot)))].sort((x,y)=>x-y).slice(-48);
+  const visible=filterAccounts(data.accounts,query);
+  const columns=modelColumns(visible, data.model_stats);
+  const works=gallery(data,visible,drawingFilter);
   const errorAccounts=data.accounts.filter(a=>a.circuit?.active||['candy','drawing'].some(k=>['fail','error'].includes(latest(a.history[k])?.status))).length;
   const stale=tick/1000-(data.scheduler.last_account_sync||data.generated_at)>6300;
-  const view=accountPage(data.accounts,{query,category:'all',status:filter,page,sort:'priority',direction:'desc'});
-  const drawingsBank=data.drawings||[];
-  const promptTitles=Object.fromEntries(drawingsBank.map(d=>[d.id,d.short]));
-  const tierLabels=data.tier_labels||{};
-  const tiers=groupTiers(view.accounts);
-  const pager=<div className="pagination"><span>{tr('page.summary',{start:view.total?view.start+1:0,end:view.start+view.accounts.length,total:view.total})}</span><div><IconButton title={tr('page.prev')} disabled={view.page<=1} onClick={()=>setPage(view.page-1)}><ArrowLeft size={16}/></IconButton><span className="page-count">{tr('page.label',{page:view.page,pages:view.pages})}</span><IconButton title={tr('page.next')} disabled={view.page>=view.pages} onClick={()=>setPage(view.page+1)}><ArrowRight size={16}/></IconButton></div></div>;
-  const platforms=[...new Set(data.accounts.map(a=>a.model).filter(Boolean))].join(' · ');
-  return <><main className="dashboard">{isStaticDemo()&&<div className="demo-banner" role="note"><Droplets size={16}/><span>{tr('demo.banner')}</span><a href={REPO_URL + '#部署'} target="_blank" rel="noreferrer noopener">{tr('demo.link')}</a></div>}<header className="page-header"><div className="brand"><div className="brand-mark"><Droplets size={25}/></div><div><h1>{tr('app.title')||data.title||FALLBACK_TITLE}</h1><p>{platforms} <span>·</span> {tr('timeline.windowSlots',{n:allSlots.length})}</p></div></div><div className="header-actions"><span className="update-time">{tr('app.updated',{time:date(data.generated_at,{hour:'2-digit',minute:'2-digit',second:'2-digit'})})}</span><IconButton title={tr('app.refreshTitle')} disabled={loading} onClick={refresh}><RefreshCw size={17} className={loading?'spin':''}/></IconButton><span className="theme-toggle"><ThemeToggle/></span><LanguageSwitch/></div></header>
+  const drawingBank=data.drawings||[];
+  return <><main className="dashboard">
+    {isStaticDemo()&&<div className="demo-banner" role="note"><Droplets size={16}/><span>{tr('demo.banner')}</span><a href={REPO_URL + '#部署'} target="_blank" rel="noreferrer noopener">{tr('demo.link')}</a></div>}
+    <header className="page-header"><div className="brand"><div className="brand-mark"><Droplets size={25}/></div><div><h1>{tr('app.title')||data.title||FALLBACK_TITLE}</h1><p>{tr('mx.subtitle')}</p></div></div><div className="header-actions"><span className="update-time">{tr('app.updated',{time:date(data.generated_at,{hour:'2-digit',minute:'2-digit',second:'2-digit'})})}</span><IconButton title={tr('app.refreshTitle')} disabled={loading} onClick={refresh}><RefreshCw size={17} className={loading?'spin':''}/></IconButton><span className="theme-toggle"><ThemeToggle/></span><LanguageSwitch/></div></header>
     <nav className="view-tabs" role="tablist" aria-label={tr('tabs.label')} onKeyDown={viewKeys}>
       <button type="button" role="tab" id="tab-board" aria-selected={activeView==='board'} tabIndex={activeView==='board'?0:-1} onClick={()=>setActiveView('board')}><Activity size={15} aria-hidden="true"/>{tr('tabs.board')}</button>
       <button type="button" role="tab" id="tab-selftest" aria-selected={activeView==='selftest'} tabIndex={activeView==='selftest'?0:-1} onClick={()=>setActiveView('selftest')}><FlaskConical size={15} aria-hidden="true"/>{tr('tabs.selftest')}</button>
       <span className="view-tabs-note">{tr(activeView==='board'?'tabs.noteBoard':'self.subtitle')}</span>
     </nav>
     {(error||data.scheduler.sync_error||stale||schedulerWarning(data.scheduler,data.accounts))&&<div className="connection-warning" hidden={activeView!=='board'}><TriangleAlert size={17}/>{error||data.scheduler.sync_error?.message||schedulerWarning(data.scheduler,data.accounts)||tr('error.warning')}</div>}
-    <section className="console-band" aria-label={tr('overview.rate')} role="tabpanel" id="view-board" aria-labelledby="tab-board" hidden={activeView!=='board'}>
-      <div className="console-rate">
-        <span className="console-rate-label">{tr('app.subtitle')}</span>
-        <strong className={rate==null?'placeholder':''}>{rate==null?'—':rate+'%'}</strong>
-        <span className="console-rate-sub">{tr('overview.rate')} {tr('overview.window')} · {tr('tier.samples',{n:tierStatsServer.overall.samples})}</span>
+    <div id="view-board" role="tabpanel" aria-labelledby="tab-board" hidden={activeView!=='board'}>
+      <KpiBand data={data} columns={columns} focused={focused} onFocus={setFocused}/>
+      <Gallery items={works} onOpen={item=>setSelection({id:item.run.id,tab:'preview'})} onAll={()=>setWorksOpen(true)}/>
+      <div className="mx-board">
+        <div className="mx-columns">
+          {columns.map(column=><ModelColumn key={column.id} column={column} data={data} focused={focused} onFocus={setFocused} onOpen={setDrawer} sort={sort} direction={direction} filtered={Boolean(query.trim())}/>)}
+          {!columns.length&&<div className="no-results"><Search size={25}/><h2>{tr('mx.emptyFilter')}</h2><button className="text-button" onClick={()=>{setQuery('');setDrawingFilter('all');}}>{tr('mx.clearFilter')}</button></div>}
+        </div>
+        <LiveRail data={data} accounts={data.accounts} drawingFilter={drawingFilter} onDrawingFilter={setDrawingFilter}
+          query={query} onQuery={setQuery} sort={sort} direction={direction}
+          onSort={(key, dir)=>{if(dir)setDirection(dir);else setSort(key);}} onRules={()=>setSelection({type:'prompts'})}/>
       </div>
-      <div className="console-tiers" role="list" aria-label={tr('rail.tiers')}>
-        {tierStatsServer.tiers.map(t=><button type="button" role="listitem" key={t.tier} className="console-tier" title={tierLabels[t.tier]||t.tier} onClick={()=>{document.getElementById('tier-'+t.tier)?.scrollIntoView({behavior:'smooth',block:'start'});}}><span className="console-tier-name">{tierLabels[t.tier]||t.tier}</span><strong className={t.rate==null?'placeholder':''}>{t.rate==null?'—':t.rate+'%'}</strong><small>{t.tier}× · {tr('tier.samples',{n:t.samples})}</small></button>)}
-      </div>
-      <div className="console-facts">
-        <span className={errorAccounts?'bad':'ok'}><i className={errorAccounts?'dot fail':'dot pass'}/>{errorAccounts?tr('overview.bad',{n:errorAccounts}):tr('overview.ok')}</span>
-        <span title={tr('overview.cadenceTitle',{n:cadenceMinutes})}><Clock3 size={13}/>{tr('overview.cadence',{n:cadenceMinutes})}</span>
-        <span><Activity size={13}/>{tr('timeline.windowSlots',{n:allSlots.length})}</span>
-        <button className="text-button" onClick={()=>setSelection({type:'prompts'})}><FileText size={13}/>{tr('overview.rules')}</button>
-      </div>
-    </section>
-    {isStaticDemo()&&<div className="hero-links" hidden={activeView!=='board'}><a className="command" href={REPO_URL} target="_blank" rel="noreferrer noopener"><ExternalLink size={15}/>{tr('app.hero.source')}</a><a className="command ghost" href={`${REPO_URL}#deploy`} target="_blank" rel="noreferrer noopener">{tr('app.hero.deploy')}</a></div>}
-    <div id="account-results" className="board-shell" hidden={activeView!=='board'}><aside className="nav-rail">
-      <div className="rail-group rail-tools">
-        <label className="search"><Search size={15}/><input type="search" placeholder={tr('search.placeholder')} aria-label={tr('search.label')} value={query} onChange={e=>{setQuery(e.target.value);setPage(1);}}/></label>
-        <label className="filter"><select aria-label={tr('filter.label')} value={filter} onChange={e=>{setFilter(e.target.value);setPage(1);}}><option value="all">{tr('filter.all')}</option><option value="issues">{tr('filter.issues')}</option></select><ChevronDown size={14}/></label>
-      </div>
-      <div className="rail-group" role="group" aria-label={tr('rail.tiers')}>
-        <span className="rail-heading">{tr('rail.tiers')}</span>
-        {tiers.map(({tier,accounts:group})=>{const tierRate=tierStatsServer.tiers.find(item=>item.tier===tier)?.rate;return <button key={tier} type="button" className={activeTier===tier?'active':''} aria-current={activeTier===tier?'true':undefined} onClick={()=>{setActiveTier(tier);document.getElementById('tier-'+tier)?.scrollIntoView({behavior:'smooth',block:'start'});}}><span className="rail-tier-name" title={tierLabels[tier]||tier}>{tierLabels[tier]||tier}</span><small>{tier}×{tierRate!=null?` · ${tierRate}%`:''}</small></button>;})}
-      </div>
-      {drawingsBank.length>1&&<div className="rail-group" role="group" aria-label={tr('rail.drawings')}>
-        <span className="rail-heading">{tr('rail.drawings')}</span>
-        {[{id:'all',short:tr('drawingFilter.all')},...drawingsBank].map(d=><button key={d.id} type="button" className={drawingFilter===d.id?'active':''} aria-pressed={drawingFilter===d.id} onClick={()=>setDrawingFilter(d.id)}>{d.short}</button>)}
-      </div>}
-      <div className="rail-legend" aria-label={tr('rail.legend')}>{['pass','fail','error','quota','running','empty'].map(s=><span key={s}><i className={`dot ${s}`}/>{statusText(s)}</span>)}</div>
-      <details className="hero-points-details">
-        <summary><Gauge size={15} aria-hidden="true"/><span>{tr('app.hero.how')}</span><ChevronDown size={15} className="hero-points-chevron" aria-hidden="true"/></summary>
-        <p className="hero-body" title={tr('app.hero.body')}>{tr('app.hero.body')}</p>
-        <ul className="hero-points">
-          <li><Gauge size={15}/><span>{tr('app.hero.point.scope',{n:cadenceMinutes})}</span></li>
-          <li><ShieldCheck size={15}/><span>{tr('app.hero.point.probe')}</span></li>
-          <li><Activity size={15}/><span>{tr('app.hero.point.control')}</span></li>
-        </ul>
-      </details>
-    </aside><div className="account-list">
-      {tiers.map(({tier,accounts:group})=><section key={tier} id={'tier-'+tier} data-tier={tier} className="tier-section"><h3 className="tier-heading">{tierLabels[tier]||tier}<span>{tier}× · {tr('tier.models',{n:group.length})}</span></h3>{group.map((a,index)=><Account key={a.id} account={a} controlsEnabled={controlsEnabled} controlling={busyControls[a.id]} onControl={control} onDetail={openDetail} drawingFilter={drawingFilter} promptTitles={promptTitles} showAxis={index===group.length-1}/>)}</section>)}
-      {!view.accounts.length&&<div className="no-results"><Search size={25}/><h2>{tr('empty.title')}</h2><button className="text-button" onClick={()=>{setQuery('');setFilter('all');setPage(1);}}>{tr('empty.clear')}</button></div>}
-    </div></div>{view.pages>1&&<nav aria-label={tr('pagination.label')} className="bottom-pagination" hidden={activeView!=='board'}>{pager}</nav>}
+    </div>
     <SelfTest data={data} hidden={activeView!=='selftest'} onBoard={()=>setActiveView('board')} notify={notify}/>
     <footer className="page-footer"><span>{tr('app.title')?<>{tr('app.title')} <span className="sep">/</span></>:null}{tr('footer.by')}</span><span>{tr('footer.refresh')} <span className="sep">·</span> {tr('footer.retention')}</span></footer>
-  </main>{selection&&<Modal key={selection.id||selection.type} selection={selection} onClose={()=>setSelection(null)} data={data}/>}{toast&&<Toast toast={toast} onClose={closeToast}/>}</>;
+  </main>{selection&&<Modal key={selection.id||selection.type} selection={selection} onClose={()=>setSelection(null)} data={data}/>}{drawer&&<DetailDrawer key={drawer.id} account={drawer} data={data} drawingFilter={drawingFilter} onDrawingFilter={setDrawingFilter} onOpenRun={openDetail} onClose={()=>setDrawer(null)} controlsEnabled={controlsEnabled} controlling={Boolean(busyControls[drawer.id])} onControl={control}/>}<WorksDialog open={worksOpen} items={works} onClose={()=>setWorksOpen(false)} onOpen={item=>{setWorksOpen(false);setSelection({id:item.run.id,tab:'preview'});}}/>{toast&&<Toast toast={toast} onClose={closeToast}/>}</>;
 }
 
 function Root(){

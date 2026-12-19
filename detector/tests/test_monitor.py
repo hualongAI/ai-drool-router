@@ -3,6 +3,7 @@
 
 """Offline contract tests. Never load a real key or contact a provider."""
 import json
+import os
 from pathlib import Path
 import tempfile
 import threading
@@ -13,12 +14,14 @@ from urllib.request import Request, urlopen
 from unittest.mock import Mock, patch
 
 from detector.monitor import Store, execute_run, extract_html, hour, parse_answer
-from detector.prompts import CANDY_PROMPT, DRAWING_PROMPT, EFFORT, MODEL
+from detector.prompts import CANDY_PROMPT, DRAWING_BANK, DRAWING_BANK_63, DRAWING_PROMPT, EFFORT, MODEL, drawing_accept
 from detector.question_bank import ORIGINAL
 from detector.server import make_server
 from detector.upstream import CLIENT_INFO, CODEX_VERSION, ProbeError, build_request, parse_events, proxy_url, redact, sse_lines
 
 HTML='<!doctype html><html><body><svg viewBox="0 0 100 60"><rect width="100" height="60" fill="#00c895"/></svg></body></html>'
+CANVAS_HTML='<!doctype html><html><body><canvas id="scene"></canvas></body></html>'
+THREE_HTML='<!doctype html><html><body><script type="module">import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";</script></body></html>'
 
 
 class ContractTests(unittest.TestCase):
@@ -59,10 +62,46 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(parse_answer('21 不是答案。\n最终答案：29'),29)
         self.assertIsNone(parse_answer('这里出现过 21 这个数字'))
 
-    def test_html(self):
+    def test_html_contracts(self):
+        # Legacy prompts keep the original SVG contract.
         self.assertEqual(extract_html('```html\n'+HTML+'\n```'),HTML)
         for value in ('<html><svg>','<html><body>Hi</body></html>','no html'):
-            with self.assertRaises(ProbeError):extract_html(value)
+            with self.assertRaises(ProbeError) as exc:extract_html(value)
+            self.assertIn(exc.exception.code,{'INCOMPLETE_HTML','MISSING_SVG'})
+        # The two 6.3 Three.js prompts accept a complete HTML with a canvas or a Three.js reference.
+        self.assertEqual(extract_html(CANVAS_HTML,'drawing-voxel-palace-v1'),CANVAS_HTML)
+        self.assertEqual(extract_html(THREE_HTML,'drawing-beyond-blue-v1'),THREE_HTML)
+        with self.assertRaises(ProbeError) as exc:
+            extract_html(HTML,'drawing-beyond-blue-v1')
+        self.assertEqual(exc.exception.code,'MISSING_CANVAS')
+        # Old prompts and the pelican prompt still require a complete SVG.
+        for prompt_id in ('drawing-flamingo-tandem-v1','drawing-pelican-bicycle-v1'):
+            with self.subTest(prompt_id=prompt_id):
+                self.assertEqual(extract_html(HTML,prompt_id),HTML)
+                with self.assertRaises(ProbeError) as exc:
+                    extract_html(CANVAS_HTML,prompt_id)
+                self.assertEqual(exc.exception.code,'MISSING_SVG')
+        self.assertEqual([item['accept'] for item in DRAWING_BANK],['svg']*4)
+        self.assertEqual({item['id']:item['accept'] for item in DRAWING_BANK_63},{
+            'drawing-beyond-blue-v1':'canvas','drawing-voxel-palace-v1':'canvas',
+            'drawing-pelican-bicycle-v1':'svg'})
+        self.assertEqual(drawing_accept(None),'svg')
+        self.assertEqual(drawing_accept('unknown-prompt'),'svg')
+
+    def test_real_demo_artifacts_pass_their_contracts(self):
+        art=Path(os.environ.get('DROOL_DEMO_ART') or
+                 Path(__file__).resolve().parents[2]/'scripts'/'demo-art')
+        files={'drawing-beyond-blue-v1':'beyond-blue.html',
+               'drawing-voxel-palace-v1':'voxel-palace.html',
+               'drawing-pelican-bicycle-v1':'pelican-bicycle.html'}
+        if not all((art/filename).is_file() for filename in files.values()):
+            self.skipTest('demo-art fixtures are not present: '+str(art))
+        for prompt_id,filename in files.items():
+            with self.subTest(prompt_id=prompt_id):
+                text=(art/filename).read_text(encoding='utf-8')
+                html=extract_html(text,prompt_id)
+                self.assertTrue(html.lower().startswith('<!doctype html'))
+                self.assertTrue(html.lower().endswith('</html>'))
 
     def test_sse_completion_required(self):
         line='data: '+json.dumps({'type':'response.output_text.delta','delta':'21'})
@@ -217,6 +256,26 @@ class StateTests(unittest.TestCase):
         r=next(x for x in self.store.pending(hour()) if x['kind']=='drawing')
         execute_run(self.store,Mock(),r,time.monotonic()+3000,Mock(return_value={'text':HTML}),sleep=lambda _:None)
         self.assertEqual((self.store.public/(r['id']+'.html')).read_text(),HTML)
+
+    def test_canvas_drawing_prompt_passes_end_to_end(self):
+        from detector.prompts import DRAWING_BANK_63_VERSION
+        with tempfile.TemporaryDirectory() as root:
+            store=Store(root)
+            store.sync([{'id':301,'name':'6.3 canvas fixture','model':'gpt-6.3-astra',
+                         'platform':'openai','type':'apikey'}],hour(),'timer')
+            r=next(x for x in store.pending(hour()) if x['kind']=='drawing')
+            item=next(d for d in DRAWING_BANK_63 if d['id']=='drawing-beyond-blue-v1')
+            with store.db() as db:
+                db.execute('UPDATE runs SET question_plan=?,bank_version=? WHERE id=?',
+                           (json.dumps([item]),DRAWING_BANK_63_VERSION,r['id']))
+            r=next(x for x in store.pending(hour()) if x['id']==r['id'])
+            api=Mock()
+            api.account.return_value={'id':301,'platform':'openai','type':'apikey','status':'active',
+                                      'model':'gpt-6.3-astra','effort':'medium'}
+            execute_run(store,api,r,time.monotonic()+3000,Mock(return_value={'text':THREE_HTML}),sleep=lambda _:None)
+            detail=json.loads((store.public/(r['id']+'.json')).read_text())
+            self.assertEqual((detail['status'],detail['error']),('pass',None))
+            self.assertEqual((store.public/(r['id']+'.html')).read_text(),THREE_HTML)
 
     def test_public_http_boundary(self):
         r=next(x for x in self.store.pending(hour()) if x['kind']=='drawing')

@@ -5,6 +5,9 @@
 from html.parser import HTMLParser
 import re
 
+from .prompts import drawing_accept
+from .upstream import ProbeError
+
 VERSION = 'visible-text-signals-v1'
 MAX_SCAN = 1_000_000
 MAX_EXCERPT = 180
@@ -19,8 +22,36 @@ POSITIVE_TERMS = {
     'drawing-blockwar-skyisland-v1': ('方块', '空岛', '跳跃', '攻击'),
     'drawing-town-bayonet-v1': ('过马路', '红宝石', '刺刀', '小镇'),
     'drawing-bear-polarbear-v1': ('棕熊', '北极熊', '猫娘', '游泳', '划水'),
+    'drawing-beyond-blue-v1': ('海上列车', '列车', '灯塔', '海鸥', '轨道', '海面'),
+    'drawing-voxel-palace-v1': ('主殿', '配殿', '山门', '宝塔', '体素', '飞檐'),
+    'drawing-pelican-bicycle-v1': ('鹈鹕', '自行车', '踏板', '车把', '车轮'),
 }
 DEFAULT_POSITIVE = POSITIVE_TERMS['drawing-flamingo-tandem-v1']
+
+
+def extract_html_document(text):
+    """Return the complete HTML document from model output, or an empty string."""
+    start = re.search(r'<!doctype\s+html[^>]*>|<html\b', text, re.I)
+    end = list(re.finditer(r'</html\s*>', text, re.I))
+    if not start or not end or end[-1].end() <= start.start():
+        return ''
+    return text[start.start():end[-1].end()]
+
+
+def extract_drawing_html(text, prompt_id=None):
+    """Extract and validate a drawing document against its prompt's contract."""
+    html = extract_html_document(text)
+    if not html:
+        raise ProbeError('INCOMPLETE_HTML', '模型未返回完整的 HTML 文档')
+    if drawing_accept(prompt_id) == 'canvas':
+        lower = html.lower()
+        has_canvas = bool(re.search(r'<canvas\b', html, re.I))
+        has_three = any(token in lower for token in ('three@', 'three.module', '/three/'))
+        if not (has_canvas or has_three):
+            raise ProbeError('MISSING_CANVAS', '返回的 HTML 中缺少 3D 画布或 Three.js 引用')
+    elif not re.search(r'<svg\b', html, re.I) or not re.search(r'</svg\s*>', html, re.I):
+        raise ProbeError('MISSING_SVG', '返回的 HTML 中缺少完整 SVG')
+    return html
 
 
 def matches(text, prompt_id=None):

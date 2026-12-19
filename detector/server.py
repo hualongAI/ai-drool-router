@@ -12,10 +12,13 @@ from urllib.parse import urlsplit
 
 from .controls import ControlConflict, Controls
 from .question_bank import ORIGINAL, grade
-from .prompts import INSTRUCTIONS
+from .prompts import INSTRUCTIONS, drawing_accept
 from .supplier_prices import Prices, project_price
 from . import config, drawing_signals
-ARTIFACT_CSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+# 2026-12-19: the 6.3 Astra drawing bank asks for Three.js, which the model
+# loads from jsDelivr. The sandbox stays network-less except for that one CDN,
+# so a generated page can render its scene but still cannot exfiltrate.
+ARTIFACT_CSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 # The dashboard writes a model's answer into this empty frame over postMessage. The frame keeps
 # the policy of this response, so scripts in the answer run but reach neither the parent page,
 # storage nor the network. Nothing is stored here.
@@ -30,6 +33,7 @@ PREVIEW_FRAME = (b'<!doctype html><meta charset="utf-8"><title>preview</title><s
 SELF_TEST_BODY_BYTES = 2_000_000
 SELF_TEST_TEXT_CHARS = 400_000
 DRAWING_PROFILE = 'visible-preface-html-v1'
+
 APP_CSP_PREFIX = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
                   "img-src 'self' data:; connect-src 'self'; frame-src 'self'; "
                   "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors ")
@@ -226,19 +230,21 @@ class Handler(SimpleHTTPRequestHandler):
             if kind=='candy':
                 verdict,answer=grade(ORIGINAL,text)
                 return self.send_json({'grade':{'status':verdict,'answer':answer}})
-            # Same boundary as monitor.extract_html: a document runs from its doctype/html tag to the last </html>.
-            start=re.search(r'<!doctype\s+html[^>]*>|<html\b', text, re.I)
-            ends=list(re.finditer(r'</html\s*>', text, re.I))
-            html=text[start.start():ends[-1].end()] if start and ends and ends[-1].end()>start.start() else ''
+            # Same document boundary and delivery contract as monitor.extract_html.
+            html=drawing_signals.extract_html_document(text)
             svg=bool(re.search(r'<svg\b',text,re.I) and re.search(r'</svg\s*>',text,re.I))
             result={'html':{'document':bool(html),'svg':svg}}
             if kind=='drawing':
                 prompt_id=body.get('prompt_id')
                 if not isinstance(prompt_id,str) or not re.fullmatch(r'[a-z0-9-]{1,64}',prompt_id):
                     prompt_id=None
-                # complete follows the board: a whole document that carries a whole SVG.
-                complete=bool(html) and bool(re.search(r'<svg\b',html,re.I) and re.search(r'</svg\s*>',html,re.I))
+                try:
+                    drawing_signals.extract_drawing_html(text,prompt_id)
+                    complete=True
+                except drawing_signals.ProbeError:
+                    complete=False
                 result['drawing']={'complete':complete,
+                                   'expect':drawing_accept(prompt_id),
                                    'signals':drawing_signals.analyze(text,DRAWING_PROFILE,prompt_id)}
             return self.send_json(result)
         except Exception:

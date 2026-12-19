@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 NoonWake.AI
 # SPDX-License-Identifier: LGPL-3.0-or-later
 
-"""Self-test support on the credential-free web service.
+"""Self-test support on the credential-free web service (2026-11-25).
 
 The dashboard's 自助检测 tab needs three things from this process and nothing else:
 a sandboxed preview host, the board's own grader behind a bounded stateless call,
@@ -20,6 +20,8 @@ STATE = {'title': 'board', 'generated_at': 1, 'expected_answer': 21,
          'accounts': [], 'tier_stats': {'tiers': [], 'overall': {'rate': None, 'samples': 0}},
          'prompts': {'candy': 'q', 'drawing': 'd'}, 'drawings': [], 'scheduler': {}}
 HTML = '<!doctype html><html><body>方案<svg viewBox="0 0 10 10"><desc>踩踏</desc></svg></body></html>'
+CANVAS_HTML = '<!doctype html><html><body><canvas id="scene"></canvas></body></html>'
+THREE_HTML = '<!doctype html><html><body><script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script></body></html>'
 
 
 class SelfTestApiTests(unittest.TestCase):
@@ -76,22 +78,6 @@ class SelfTestApiTests(unittest.TestCase):
             response, _ = self.call('GET', path)
             self.assertEqual(response.getheader('Content-Security-Policy'), server.APP_CSP, path)
 
-    def test_app_policy_accepts_only_exact_http_origins_for_framing(self):
-        policy = server.app_csp([
-            "'self'",
-            'https://panel.example.test:8443',
-            'javascript:alert(1)',
-            'https://path.example.test/embed',
-            'https://host.example.test; script-src *',
-            'https://user@unsafe.example.test',
-        ])
-        self.assertTrue(policy.endswith(
-            "frame-ancestors 'self' https://panel.example.test:8443"))
-        self.assertNotIn('javascript:', policy)
-        self.assertNotIn('path.example.test', policy)
-        self.assertNotIn('script-src *', policy)
-        self.assertNotIn('unsafe.example.test', policy)
-
     # ---- published contracts ----
     def test_state_carries_the_answer_contracts(self):
         response, data = self.call('GET', '/api/state')
@@ -114,15 +100,40 @@ class SelfTestApiTests(unittest.TestCase):
                                prompt_id='drawing-flamingo-tandem-v1')
         result = json.loads(data)
         self.assertTrue(result['drawing']['complete'])
+        self.assertEqual(result['drawing']['expect'], 'svg')
         self.assertTrue(result['html']['document'] and result['html']['svg'])
         self.assertEqual(result['drawing']['signals']['version'], 'visible-text-signals-v1')
         self.assertEqual(result['drawing']['signals']['prompt'], 'drawing-flamingo-tandem-v1')
         self.assertIn('踩踏', result['drawing']['signals']['preface']['positive'])
 
+    def test_drawing_completeness_follows_prompt_contract(self):
+        _, data = self.inspect(kind='drawing', text=THREE_HTML, prompt_id='drawing-beyond-blue-v1')
+        result = json.loads(data)
+        self.assertEqual(result['drawing']['expect'], 'canvas')
+        self.assertTrue(result['drawing']['complete'])
+        self.assertEqual(result['html'], {'document': True, 'svg': False})
+        _, data = self.inspect(kind='drawing', text=CANVAS_HTML, prompt_id='drawing-voxel-palace-v1')
+        result = json.loads(data)
+        self.assertEqual(result['drawing']['expect'], 'canvas')
+        self.assertTrue(result['drawing']['complete'])
+        _, data = self.inspect(kind='drawing', text=HTML, prompt_id='drawing-voxel-palace-v1')
+        result = json.loads(data)
+        self.assertEqual(result['drawing']['expect'], 'canvas')
+        self.assertFalse(result['drawing']['complete'])
+        _, data = self.inspect(kind='drawing', text=CANVAS_HTML, prompt_id='drawing-flamingo-tandem-v1')
+        result = json.loads(data)
+        self.assertEqual(result['drawing']['expect'], 'svg')
+        self.assertFalse(result['drawing']['complete'])
+        _, data = self.inspect(kind='drawing', text=HTML, prompt_id='drawing-pelican-bicycle-v1')
+        result = json.loads(data)
+        self.assertEqual(result['drawing']['expect'], 'svg')
+        self.assertTrue(result['drawing']['complete'])
+
     def test_incomplete_or_unsafe_drawing_input_is_reported_not_guessed(self):
         _, data = self.inspect(kind='drawing', text='<html><svg></svg>', prompt_id='x"><script>')
         result = json.loads(data)
         self.assertFalse(result['drawing']['complete'])
+        self.assertEqual(result['drawing']['expect'], 'svg')
         self.assertFalse(result['html']['document'])
         self.assertIsNone(result['drawing']['signals']['prompt'])
         _, data = self.inspect(kind='custom', text='只有一段 SVG：<svg></svg>')

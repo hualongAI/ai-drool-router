@@ -202,8 +202,10 @@ function GradeBlock({grade, note, expected, text}) {
 }
 function DrawingFacts({item}) {
   const drawing = item.inspect?.drawing, html = item.inspect?.html;
+  const completeKey = drawing?.expect === 'canvas' ? 'self.drawing.completeCanvas' : 'self.drawing.completeSvg';
+  const incompleteKey = drawing?.expect === 'canvas' ? 'self.drawing.incompleteCanvas' : 'self.drawing.incompleteSvg';
   return <div className="drawing-facts">
-    <div className="drawing-verdict"><Chip status={item.inspectNote || !drawing ? 'error' : drawing.complete ? 'pass' : 'error'}>{tr(item.inspectNote ? 'self.grade.unavailableShort' : drawing?.complete ? 'self.drawing.complete' : 'self.drawing.incomplete')}</Chip>
+    <div className="drawing-verdict"><Chip status={item.inspectNote || !drawing ? 'error' : drawing.complete ? 'pass' : 'error'}>{tr(item.inspectNote ? 'self.grade.unavailableShort' : drawing?.complete ? completeKey : incompleteKey)}</Chip>
       {html?.svg && !html?.document && <span className="muted">{tr('self.drawing.fragment')}</span>}</div>
     {drawing?.signals && <DrawingSignals signals={drawing.signals} compact/>}
     {item.inspectNote && <p className="run-hint"><Info size={14} aria-hidden="true"/>{tr(item.inspectNote === 'tooLarge' ? 'self.grade.tooLarge' : 'self.grade.unavailable')}</p>}

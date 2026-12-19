@@ -19,11 +19,12 @@ import uuid
 from . import config
 from .controls import Controls
 from .costs import CostLedger
-from .drawing_signals import analyze as analyze_drawing, from_attempts as drawing_signals_from_attempts
+from .drawing_signals import (analyze as analyze_drawing, extract_drawing_html,
+                             from_attempts as drawing_signals_from_attempts)
 from .question_bank import CONFIRMATION, ORIGINAL, TEMPLATES, VERSION, grade, select_question, two_request_verdict
-from .prompts import (BENCHMARKS, DRAWING_BANK, DRAWING_BANK_VERSION, DRAWING_PROFILE, EFFORT,
-                      EXPECTED_ANSWER, INSTRUCTIONS, LEGACY_DRAWING_INSTRUCTIONS, MODEL, PROMPTS,
-                      TITLE, select_drawing)
+from .prompts import (BENCHMARKS, DRAWING_BANK, DRAWING_BANK_63, DRAWING_BANK_VERSION, DRAWING_PROFILE,
+                      EFFORT, EXPECTED_ANSWER, INSTRUCTIONS, LEGACY_DRAWING_INSTRUCTIONS, MODEL, PROMPTS,
+                      TITLE, drawing_bank_for, select_drawing)
 from .upstream import CLIENT_INFO, OAUTH_QUOTA_ERROR, ProbeError, StaticSource, Sub2API, client_info, oauth_quota_state, probe, redact, request_budget
 from .quality_routing import BUDGET_ERRORS, QualityRouter, REQUEST_POLICY, consecutive_request_errors, request_failure_class, upstream_failure
 from .priority_routing import Prices, PriorityRouter, RoutingChain
@@ -55,15 +56,8 @@ def parse_answer(text):
     return int(match[1]) if match else None
 
 
-def extract_html(text):
-    start = re.search(r'<!doctype\s+html[^>]*>|<html\b', text, re.I)
-    end = list(re.finditer(r'</html\s*>', text, re.I))
-    if not start or not end or end[-1].end() <= start.start():
-        raise ProbeError('INCOMPLETE_HTML', '模型未返回完整的 HTML 文档')
-    html = text[start.start():end[-1].end()]
-    if not re.search(r'<svg\b', html, re.I) or not re.search(r'</svg\s*>', html, re.I):
-        raise ProbeError('MISSING_SVG', '返回的 HTML 中缺少完整 SVG')
-    return html
+def extract_html(text, prompt_id=None):
+    return extract_drawing_html(text, prompt_id)
 
 
 def atomic_write(path, content, mode=0o640):
@@ -119,7 +113,8 @@ class Store:
             if 'account_type' not in {r['name'] for r in db.execute('PRAGMA table_info(accounts)')}:
                 db.execute("ALTER TABLE accounts ADD COLUMN account_type TEXT NOT NULL DEFAULT 'unknown'")
             for table, columns in {
-                'accounts': {'platform': "TEXT NOT NULL DEFAULT 'openai'", 'model': 'TEXT', 'effort': 'TEXT'},
+                'accounts': {'platform': "TEXT NOT NULL DEFAULT 'openai'", 'model': 'TEXT', 'effort': 'TEXT',
+                             'group_key': 'TEXT', 'group_label': 'TEXT', 'multiplier': 'REAL'},
                 'runs': {'platform': "TEXT NOT NULL DEFAULT 'openai'", 'model': "TEXT NOT NULL DEFAULT 'gpt-6-astra'", 'effort': "TEXT DEFAULT 'medium'",
                          'bank_version':'TEXT', 'question_plan':"TEXT NOT NULL DEFAULT '[]'",
                          'question_results':"TEXT NOT NULL DEFAULT '[]'", 'first_status':'TEXT', 'phase':'TEXT',
@@ -169,10 +164,17 @@ class Store:
                     spec['model'] = account['model']
                 if account.get('effort'):
                     spec['effort'] = account['effort']
+                group_key = account.get('group')
+                group_label = account.get('group_label')
+                multiplier = account.get('multiplier')
+                try:
+                    multiplier = float(multiplier) if multiplier is not None else None
+                except (TypeError, ValueError):
+                    multiplier = None
                 if account['id'] in old_names and old_names[account['id']] != redact(account['name'])[:200]:
                     renamed_runs.extend(r['id'] for r in db.execute('SELECT id FROM runs WHERE account_id=?',(account['id'],)))
-                db.execute('INSERT INTO accounts (account_id,name,enabled,last_sync,account_type,platform,model,effort) VALUES (?,?,1,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET name=excluded.name,enabled=1,last_sync=excluded.last_sync,account_type=excluded.account_type,platform=excluded.platform,model=excluded.model,effort=excluded.effort',
-                           (account['id'],redact(account['name'])[:200],now,account_type,platform,spec['model'],spec['effort']))
+                db.execute('INSERT INTO accounts (account_id,name,enabled,last_sync,account_type,platform,model,effort,group_key,group_label,multiplier) VALUES (?,?,1,?,?,?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET name=excluded.name,enabled=1,last_sync=excluded.last_sync,account_type=excluded.account_type,platform=excluded.platform,model=excluded.model,effort=excluded.effort,group_key=excluded.group_key,group_label=excluded.group_label,multiplier=excluded.multiplier',
+                           (account['id'],redact(account['name'])[:200],now,account_type,platform,spec['model'],spec['effort'],group_key,group_label,multiplier))
                 if slot is None or not spec['model'] or self.controls.blocked(public_id(account['id']), slot):
                     continue
                 for kind in PROMPTS:
@@ -180,8 +182,8 @@ class Store:
                         question = [select_question(slot), select_question(slot)]
                         bank_version = VERSION
                     else:
-                        question = [select_drawing(slot)]
-                        bank_version = DRAWING_BANK_VERSION
+                        question = [select_drawing(slot, spec['model'])]
+                        _bank, bank_version = drawing_bank_for(spec['model'])
                     db.execute('INSERT OR IGNORE INTO runs (id,account_id,slot,kind,created_at,source,platform,model,effort,bank_version,question_plan,request_policy) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
                                (uuid.uuid4().hex,account['id'],slot,kind,time.time(),source,platform,spec['model'],spec['effort'],bank_version,json.dumps(question,ensure_ascii=False),policy))
             removed_runs = [r['id'] for r in db.execute('SELECT id FROM runs WHERE account_id IN (SELECT account_id FROM accounts WHERE enabled=0)')]
@@ -293,6 +295,7 @@ class Store:
                                  'name':config.public_account_name(a['account_id'],a['name']),
                                  'type':public_type, 'platform':public_platform,
                                  'model':a['model'], 'effort':a['effort'], 'configured':bool(a['model']),
+                                 'group':a['group_key'], 'group_label':a['group_label'], 'multiplier':a['multiplier'],
                                  'paused':control.get('paused',False), 'resume_at':control.get('resume_at',0), 'history':histories,
                                  'routing':dict(routing) if routing else None, 'circuit':dict(circuit) if circuit else None,
                                  'priority':priorities.get(public_id(a['account_id'])),
@@ -309,7 +312,10 @@ class Store:
                    'question_bank':{'version':VERSION,'templates':len(TEMPLATES),'confirmation':CONFIRMATION,
                                     'failure':'first_wrong_answer_stops','ranking':'first_answer_rate'},
                    'prompts':PROMPTS,'instructions':INSTRUCTIONS,
-                   'drawings':[{'id':d['id'],'short':d['short'],'title':d['title'],'prompt':d['prompt']} for d in DRAWING_BANK],
+                   'drawings':[{'id':d['id'],'short':d['short'],'title':d['title'],'prompt':d['prompt']}
+                               for d in [*DRAWING_BANK, *DRAWING_BANK_63]],
+                   'drawing_banks':{'default':[d['id'] for d in DRAWING_BANK],
+                                    'gpt-6.3-astra':[d['id'] for d in DRAWING_BANK_63]},
                    'tier_labels':config.get('tier_labels') or {},
                    'request_client':CLIENT_INFO, 'benchmarks':BENCHMARKS,
                    'routing_writes':{'priority':bool(config.get('routing.write_priority')),
@@ -317,25 +323,36 @@ class Store:
                    'method_locale':'zh',
                    'method':'HTTP 直连适配器（不是 CLI 子进程）。读取 Sub2API 账户配置，使用对应账户的上游凭据和代理独立请求，不经过分组网关或负载均衡。'}
             tier_stats = {'tiers': [], 'overall': {'rate': None, 'samples': 0}}
-            agg, overall = {}, {'pass': 0, 'fail': 0}
+            group_stats = {'groups': [], 'overall': {'rate': None, 'samples': 0}}
+            model_stats = {'models': [], 'overall': {'rate': None, 'samples': 0}}
+            agg, gagg, magg, overall = {}, {}, {}, {'pass': 0, 'fail': 0}
             week_start = now - 7 * 86400
-            for name, first_status, status in db.execute(
-                    'SELECT a.name,r.first_status,r.status FROM runs r JOIN accounts a ON a.account_id=r.account_id '
-                    'WHERE r.kind=? AND r.slot>=?', ('candy', week_start)):
+
+            def _rate(g):
+                samples = g['pass'] + g['fail']
+                return {'rate': round(g['pass'] / samples * 1000) / 10 if samples else None, 'samples': samples}
+
+            for name, first_status, status, model, group_key, group_label in db.execute(
+                    'SELECT a.name,r.first_status,r.status,a.model,a.group_key,a.group_label FROM runs r '
+                    'JOIN accounts a ON a.account_id=r.account_id WHERE r.kind=? AND r.slot>=?',
+                    ('candy', week_start)):
                 fv = first_status or (status if status in ('pass', 'fail') else None)
                 if fv not in ('pass', 'fail'):
                     continue
                 tier = target_tier(name)
                 g = agg.setdefault(tier, {'pass': 0, 'fail': 0})
                 g[fv] += 1
+                gkey = group_key or 'other'
+                bucket = gagg.setdefault(gkey, {'pass': 0, 'fail': 0, 'label': group_label or gkey})
+                bucket[fv] += 1
+                if group_label:
+                    bucket['label'] = group_label
+                magg.setdefault(model or 'unknown', {'pass': 0, 'fail': 0})[fv] += 1
                 overall[fv] += 1
 
-            def _rate(g):
-                samples = g['pass'] + g['fail']
-                return {'rate': round(g['pass'] / samples * 1000) / 10 if samples else None, 'samples': samples}
-
+            targets = config.static_targets()
             seen_tiers = set()
-            for target in config.static_targets():
+            for target in targets:
                 tier = target_tier(target.get('name'))
                 if tier in seen_tiers or tier not in agg:
                     continue
@@ -343,6 +360,37 @@ class Store:
                 tier_stats['tiers'].append({'tier': tier, **_rate(agg[tier])})
             tier_stats['overall'] = _rate(overall)
             out['tier_stats'] = tier_stats
+
+            seen_groups = set()
+            for target in targets:
+                gkey = target.get('group') or 'other'
+                if gkey in seen_groups or gkey not in gagg:
+                    continue
+                seen_groups.add(gkey)
+                bucket = gagg[gkey]
+                group_stats['groups'].append({
+                    'group': gkey,
+                    'label': target.get('group_label') or bucket['label'],
+                    **_rate(bucket),
+                })
+            for gkey, bucket in gagg.items():
+                if gkey not in seen_groups:
+                    group_stats['groups'].append({'group': gkey, 'label': bucket['label'], **_rate(bucket)})
+            group_stats['overall'] = _rate(overall)
+            out['group_stats'] = group_stats
+
+            seen_models = set()
+            for target in targets:
+                mk = target.get('model') or 'unknown'
+                if mk in seen_models or mk not in magg:
+                    continue
+                seen_models.add(mk)
+                model_stats['models'].append({'model': mk, **_rate(magg[mk])})
+            for mk, bucket in magg.items():
+                if mk not in seen_models:
+                    model_stats['models'].append({'model': mk, **_rate(bucket)})
+            model_stats['overall'] = _rate(overall)
+            out['model_stats'] = model_stats
             if config.supplier_mask():
                 out['method'] = config.method_note() or '独立探针定时向各分组发送标准检测题；判分规则公开透明，详见「题目与判定规则」。'
                 out['request_client'] = None
@@ -410,7 +458,7 @@ def execute_run(store, api, run, batch_deadline, request_fn=probe, sleep=time.sl
             result = request_fn(account, run['kind'], timeout=min(request_budget(run['platform'],run['kind']),batch_deadline-time.monotonic()-5),request_id=request_id,
                                 **({'prompt':drawing['prompt'],'instructions':drawing['instructions']} if drawing else {}))
             store.costs.finish(request_id, 'received', result.get('tokens'))
-            html = extract_html(result['text']) if run['kind']=='drawing' else None
+            html = extract_html(result['text'], drawing['id'] if drawing else None) if run['kind']=='drawing' else None
             answer = parse_answer(result['text']) if run['kind']=='candy' else None
             status = 'pass' if run['kind']=='drawing' or answer==EXPECTED_ANSWER else 'fail'
             attempt_log.append({'attempt':attempt,'status':status,'seconds':round(time.monotonic()-attempt_start,2),'client':client,'tokens':result.get('tokens',{}),

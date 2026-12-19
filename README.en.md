@@ -30,6 +30,12 @@ Deploy AI Drool Router for me: https://raw.githubusercontent.com/hualongAI/ai-dr
 
 > Not ready to let anything near your server? Open the **[live demo](https://hualongAI.github.io/ai-drool-router/)** — nothing to install, no key, no cost.
 
+## What the dashboard shows
+
+- **A model × group matrix**: one row per group, one column per model, so a group that does not serve a model is visible at a glance. Every cell carries a logic timeline and a drawing timeline.
+- **A drawing bank per model**: drawing prompts rotate per model, so different models can sit different papers — 2D SVG animation or a Three.js scene — and the grading contract (SVG / canvas) follows the prompt.
+- **A showcase of passing work**: the latest passing artwork for every prompt, runnable in place.
+
 ---
 
 ![Two problems](docs/assets/diagrams/en/problem.svg)

@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {accountPage, answerText, candyAnswers, drawingPreview, filterDrawingRows, groupTiers, logicStats, nextSort, PAGE_SIZE, quality, questionResult, responseExcerpt, resultLabel, showCandyMeme, SORT_OPTIONS, stageLabel, tierOf} from './view-model.js';
+import {accountPage, answerText, candyAnswers, drawingPreview, filterDrawingRows, gallery, groupRows, groupTiers, logicStats, modelColumns, multLabel, nextSort, PAGE_SIZE, quality, questionResult, responseExcerpt, resultLabel, showCandyMeme, SORT_OPTIONS, stageLabel, tileStats, tierOf} from './view-model.js';
 
 const accounts = Array.from({length: 11}, (_, i) => ({id: String(i), name: `Account ${i}`,
   type: i < 5 ? 'oauth' : 'apikey', history: {candy: [{id: 'run', status: i === 7 ? 'error' : 'pass'}], drawing: []}}));
@@ -263,4 +263,64 @@ test('drawing filter keeps one prompt and blanks the rest of the axis', () => {
   // Legacy runs without a plan count as the original flamingo prompt.
   const legacy = filterDrawingRows(rows, 'drawing-flamingo-tandem-v1');
   assert.deepEqual(legacy.map(r=>[r.id,r.status]), [[null,'empty'],['b','pass'],['c','fail'],[undefined,'empty']]);
+});
+
+const matrixAccount = (model, group, extra = {}) => ({id: `${model}-${group}`, name: `${group} · ${model}`,
+  model, group, group_label: group, multiplier: 0.1, configured: true, paused: false,
+  history: {candy: [{id: 'c1', slot: 10, status: 'pass', first_status: 'pass'},
+    {id: 'c2', slot: 20, status: 'fail', first_status: 'fail'}],
+    drawing: [{id: 'd1', slot: 20, status: 'pass', drawing: 'drawing-pelican-bicycle-v1'}]}, ...extra});
+
+test('matrix rows keep the five groups in order and mark unsupported cells', () => {
+  const accounts = [matrixAccount('gpt-6.3-astra', 'activity'), matrixAccount('gpt-6.2-astra', 'flagship')];
+  const rows = groupRows(accounts, 'gpt-6.2-astra');
+  assert.deepEqual(rows.map(row => row.group), ['flagship', 'pro', 'billion', 'trillion', 'activity']);
+  assert.equal(rows[0].account.model, 'gpt-6.2-astra');
+  assert.equal(rows[4].account, null);
+  // The activity group is only served by 6.3 Astra.
+  assert.equal(groupRows(accounts, 'gpt-6.3-astra')[4].account.model, 'gpt-6.3-astra');
+});
+
+test('tile stats summarize the latest logic answer and the sparkline', () => {
+  const stats = tileStats(matrixAccount('gpt-6.2-astra', 'flagship'));
+  assert.equal(stats.rate, 50);
+  assert.equal(stats.samples, 2);
+  assert.equal(stats.status, 'fluctuating');
+  assert.deepEqual(stats.spark, ['pass', 'fail']);
+  assert.equal(tileStats({...matrixAccount('gpt-6.2-astra', 'flagship'), paused: true}).status, 'paused');
+});
+
+test('the showcase keeps one work per prompt and leads with the new bank', () => {
+  const data = {drawings: [
+    {id: 'drawing-pelican-bicycle-v1', title: '鹈鹕测试'},
+    {id: 'drawing-beyond-blue-v1', title: 'Beyond the Blue'},
+    {id: 'drawing-flamingo-tandem-v1', title: '火烈鸟'}],
+    drawing_banks: {'gpt-6.3-astra': ['drawing-beyond-blue-v1', 'drawing-pelican-bicycle-v1']}};
+  const accounts = [
+    {...matrixAccount('gpt-6.3-astra', 'flagship'), history: {drawing: [
+      {id: 'a', slot: 30, status: 'pass', drawing: 'drawing-beyond-blue-v1'},
+      {id: 'b', slot: 20, status: 'pass', drawing: 'drawing-pelican-bicycle-v1'}]}},
+    {...matrixAccount('gpt-6.2-astra', 'pro'), history: {drawing: [
+      {id: 'c', slot: 40, status: 'pass', drawing: 'drawing-flamingo-tandem-v1'},
+      {id: 'd', slot: 10, status: 'pass', drawing: 'drawing-flamingo-tandem-v1'}]}}];
+  const items = gallery(data, accounts);
+  assert.deepEqual(items.map(item => item.promptId), ['drawing-beyond-blue-v1', 'drawing-pelican-bicycle-v1', 'drawing-flamingo-tandem-v1']);
+  assert.equal(items[2].run.id, 'c');
+  // A prompt filter narrows the wall to that prompt only.
+  assert.deepEqual(gallery(data, accounts, 'drawing-flamingo-tandem-v1').map(item => item.promptId), ['drawing-flamingo-tandem-v1']);
+});
+
+test('model columns read the worker averages and fall back to the tile mean', () => {
+  const accounts = [matrixAccount('gpt-6.2-astra', 'flagship'), matrixAccount('gpt-6.3-astra', 'activity')];
+  const columns = modelColumns(accounts, {models: [{model: 'gpt-6.2-astra', rate: 99.1}]});
+  assert.deepEqual(columns.map(column => column.name), ['6.2 Astra', '6.3 Astra']);
+  assert.equal(columns[0].avg, 99.1);
+  assert.equal(columns[1].avg, 50);
+  assert.equal(columns[1].isNew, true);
+});
+
+test('multipliers always print two decimals', () => {
+  assert.equal(multLabel(0.1), '0.10×');
+  assert.equal(multLabel(0.26), '0.26×');
+  assert.equal(multLabel(null), '');
 });

@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Beyond the Blue · 向着更远的地方</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#86d9ef;color:white;font-family:Arial,"Microsoft YaHei",sans-serif}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+#ui{position:fixed;inset:0;pointer-events:none;user-select:none}
+header{position:absolute;top:6.5%;left:5.2%;text-shadow:0 2px 18px #15567b35}
+.eyebrow{font-size:10px;letter-spacing:4px;font-weight:600;display:flex;align-items:center;gap:12px}
+.eyebrow:before{content:"";display:block;width:32px;height:1px;background:#fff}
+h1{font:italic 400 clamp(38px,5.5vw,86px)/1.07 Georgia,serif;margin:13px 0 12px;letter-spacing:-2px}
+.subtitle{font-size:clamp(12px,1.1vw,17px);letter-spacing:7px;font-weight:300}
+.stamp{position:absolute;right:5.2%;top:6.5%;text-align:right;font:11px/1.9 monospace;letter-spacing:2px}
+.stamp b{font-size:24px;font-weight:400;letter-spacing:3px}
+footer{position:absolute;bottom:5%;left:5.2%;right:5.2%;display:flex;align-items:center;gap:22px}
+button{pointer-events:auto;color:white;background:#10476920;border:1px solid #ffffff9c;
+width:44px;height:44px;border-radius:50%;cursor:pointer;backdrop-filter:blur(9px);font-size:14px}
+button:hover{background:#ffffff30}
+.route{width:min(230px,24vw);font:10px monospace;letter-spacing:2px}
+.track{height:1px;background:#ffffff66;margin:10px 0;position:relative}
+.track:before,.track:after{content:"";width:5px;height:5px;border-radius:50%;background:white;position:absolute;top:-2px}
+.track:after{right:0}
+#dot{position:absolute;top:-3px;width:7px;height:7px;border-radius:50%;background:#fff;box-shadow:0 0 10px white}
+.labels{display:flex;justify-content:space-between}
+.quote{margin-left:auto;font:italic 15px Georgia,serif;letter-spacing:1px;text-align:right}
+.hint{font:11px Arial,sans-serif;letter-spacing:2px;margin-top:9px;opacity:.85}
+#shade{position:absolute;inset:0;background:linear-gradient(transparent 78%,#062d4840)}
+@media(max-width:650px){.stamp,.quote{display:none}.route{width:42vw}header{top:5%}h1{letter-spacing:-1px}}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div id="ui">
+<div id="shade"></div>
+<header>
+<div class="eyebrow">A SUMMER RAILWAY</div>
+<h1>Beyond the Blue</h1>
+<div class="subtitle">向着更远的地方</div>
+</header>
+<div class="stamp"><b>☼ 28°</b><br>JULY · 14:32<br>PACIFIC LINE</div>
+<footer>
+<button id="pause" aria-label="暂停或继续">Ⅱ</button>
+<div class="route"><div class="labels"><span>01</span><span>∞</span></div>
+<div class="track"><div id="dot"></div></div>
+<div class="labels"><span>SEASIDE</span><span>HORIZON</span></div></div>
+<div class="quote">Let the journey be the destination.
+<div class="hint">拖动环绕　·　滚轮缩放　·　双击复位</div></div>
+</footer>
+</div>
+<script type="module">
+import * as T from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+const $=s=>document.getElementById(s), PI=Math.PI, TAU=2*PI;
+let seed=731;
+function rand(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296}
+const R=(a,b)=>a+(b-a)*rand(),mod=(x,m)=>((x%m)+m)%m;
+const scene=new T.Scene(),camera=new T.PerspectiveCamera(39,1,.1,650);
+const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));
+renderer.outputColorSpace=T.SRGBColorSpace;
+document.body.prepend(renderer.domElement);
+scene.fog=new T.FogExp2(0xbce8ed,.0078);
+const controls=new OrbitControls(camera,renderer.domElement);
+controls.enableDamping=true;controls.dampingFactor=.065;
+controls.enablePan=false;controls.minDistance=17;controls.maxDistance=83;
+controls.minPolarAngle=.38;controls.maxPolarAngle=1.66;
+function reset(){
+ controls.target.set(0,7.6,0);
+ const s=innerWidth<innerHeight?1.48:1;
+ camera.position.set(21*s,7.6+5.6*s,29*s);
+ controls.update();
+}
+function resize(){
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);
+}
+resize();reset();addEventListener('resize',resize);
+renderer.domElement.addEventListener('dblclick',reset);
+scene.add(new T.HemisphereLight(0xfff9e9,0x90c1d3,2.05));
+const sun=new T.DirectionalLight(0xffefd0,2.35);
+sun.position.set(-38,60,29);scene.add(sun);
+const fill=new T.DirectionalLight(0xb2e6ff,.5);
+fill.position.set(30,12,-30);scene.add(fill);
+
+function group(p,x=0,y=0,z=0){
+ const g=new T.Group();p.add(g);g.position.set(x,y,z);return g;
+}
+const cube=new T.BoxGeometry(),sphere=new T.SphereGeometry(1,16,10);
+const rockGeo=new T.DodecahedronGeometry(1,0);
+const cylinder=new T.CylinderGeometry(1,1,1,16);
+const cone=new T.ConeGeometry(1,1,14);
+const matte=new T.MeshStandardMaterial({roughness:.83});
+const cache=new Map();
+function material(c){
+ if(c.isMaterial)return c;
+ if(!cache.has(c))cache.set(c,new T.MeshStandardMaterial({color:c,roughness:.76}));
+ return cache.get(c);
+}
+function mesh(p,geo,c,x,y,z,sx=1,sy=1,sz=1){
+ const m=new T.Mesh(geo,material(c));m.scale.set(sx,sy,sz);
+ m.position.set(x,y,z);p.add(m);return m;
+}
+const box=(p,c,x,y,z,w,h,d)=>mesh(p,cube,c,x,y,z,w,h,d);
+const ball=(p,c,x,y,z,w,h,d)=>mesh(p,sphere,c,x,y,z,w,h,d);
+const cyl=(p,c,x,y,z,r,h)=>mesh(p,cylinder,c,x,y,z,r,h,r);
+function round(p,c,x,y,z,w,h,d,r){
+ return mesh(p,new RoundedBoxGeometry(w,h,d,3,r),c,x,y,z);
+}
+// 将静态零件合并为按几何体分组的实例，保留动态部件。
+function batch(root){
+ root.updateWorldMatrix(true,true);
+ const inv=root.matrixWorld.clone().invert(),sets=new Map();
+ root.traverse(o=>{
+  if(!o.isMesh||o.isInstancedMesh||o.userData.dynamic||!o.material.isMeshStandardMaterial)return;
+  if(!sets.has(o.geometry))sets.set(o.geometry,[]);
+  sets.get(o.geometry).push(o);
+ });
+ for(const [geo,list] of sets){
+  if(list.length<2)continue;
+  const inst=new T.InstancedMesh(geo,matte,list.length);
+  list.forEach((o,i)=>{
+   inst.setMatrixAt(i,new T.Matrix4().multiplyMatrices(inv,o.matrixWorld));
+   inst.setColorAt(i,o.material.color);o.removeFromParent();
+  });
+  root.add(inst);
+ }
+}
+
+// 夏日天空，地平线由暖白向深蓝过渡。
+const sky=new T.Mesh(new T.SphereGeometry(480,48,32),new T.ShaderMaterial({
+ side:T.BackSide,depthWrite:false,
+ vertexShader:`varying vec3 v;
+ void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+ fragmentShader:`varying vec3 v;
+ void main(){
+ vec3 d=normalize(v);
+ float h=max(d.y,0.);
+ vec3 col=mix(vec3(.85,.945,.96),vec3(.255,.72,.94),smoothstep(-.04,.29,h));
+ col=mix(col,vec3(.045,.31,.70),pow(h,.75));
+ vec3 s=normalize(vec3(-.65,.48,-.9));
+ float a=max(dot(d,s),0.);
+ col+=vec3(1.,.86,.59)*(.23*pow(a,16.)+.56*pow(a,210.)+.9*pow(a,3200.));
+ gl_FragColor=vec4(col,1.);
+ }`
+}));
+scene.add(sky);
+
+// 程序化海洋，波纹、浅滩、桥下阴影与太阳碎光。
+const uniforms={time:{value:0},travel:{value:0},island:{value:new T.Vector2(-10,-38)}};
+const sea=new T.Mesh(new T.PlaneGeometry(900,900,220,220),new T.ShaderMaterial({
+ uniforms,side:T.DoubleSide,
+ vertexShader:`uniform float time,travel;varying vec3 wp;
+ void main(){
+ vec3 p=position;
+ float x=p.x+travel;
+ p.z=.085*sin(x*.42+time*1.7)+.075*sin(p.y*.8+x*.17+time)+.05*cos(x*.7-p.y*.28-time);
+ wp=(modelMatrix*vec4(p,1.)).xyz;
+ gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);
+ }`,
+ fragmentShader:`varying vec3 wp;uniform float time,travel;uniform vec2 island;
+ float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+ float noise(vec2 p){
+ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),
+ mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
+ }
+ float waves(vec2 p){
+ return noise(p*vec2(.49,1.8)+time*.45)*.55+
+ noise(p*vec2(1.3,4.7)-time*.72)*.3+noise(p*vec2(3.,9.)+time*.53)*.15;
+ }
+ void main(){
+ vec2 p=wp.xz+vec2(travel,0.);
+ vec3 eye=normalize(cameraPosition-wp);
+ float dist=length(cameraPosition-wp),w=waves(p);
+ float broad=noise(p*.075+time*.045);
+ vec3 c=mix(vec3(.018,.43,.66),vec3(.035,.76,.81),broad*.83+w*.28);
+ float depth=length((wp.xz-island)*vec2(.82,1.));
+ c=mix(c,vec3(.23,.87,.79),.75*(1.-smoothstep(9.,20.,depth)));
+ float foam=1.-smoothstep(.05,.48,abs(depth-10.-w*1.6-sin(time*2.)*.32));
+ c=mix(c,vec3(.82,1.,.97),foam*.72);
+ float bridge=(1.-smoothstep(1.1,3.6,abs(wp.z+1.6+w*.6)));
+ float pier=length(vec2(mod(p.x+7.,14.)-7.,wp.z)*vec2(.75,1.));
+ c*=1.-.24*bridge-.18*(1.-smoothstep(.8,2.,pier));
+ float ripple=smoothstep(.64,.84,w);
+ c+=vec3(.13,.17,.15)*ripple;
+ float fres=pow(1.-abs(eye.y),3.);
+ c=mix(c,vec3(.6,.865,.96),fres*.54);
+ vec3 n=normalize(vec3((waves(p+vec2(.13,0))-w)*1.8,1.,
+ (waves(p+vec2(0,.13))-w)*1.05));
+ vec3 light=normalize(vec3(-.65,.48,-.9));
+ float sparkle=pow(max(0.,dot(reflect(-light,n),eye)),110.);
+ c+=vec3(1.,.95,.76)*sparkle*1.4;
+ c+=vec3(.72,.93,1.)*smoothstep(.81,.88,w)*.8;
+ c=mix(c,vec3(.77,.91,.94),smoothstep(60.,245.,dist));
+ gl_FragColor=vec4(c,1.);
+ }`
+}));
+sea.rotation.x=-PI/2;scene.add(sea);
+
+// 沿海长桥，每段长度14米。
+const bridge=group(scene),steel=0x386777,edge=0xc2d8d6;
+for(let i=-15;i<=15;i++){
+ const x=i*14;
+ box(bridge,0x7e9fa7,x,3.72,0,14,.48,3.6);
+ box(bridge,0x526d78,x,4.03,0,14,.19,3.18);
+ for(const s of [-1,1]){
+  box(bridge,steel,x,3.41,s*1.48,14,.47,.23);
+  box(bridge,edge,x,3.92,s*1.78,14,.15,.16);
+  box(bridge,0xb9c5c3,x,4.35,s*.86,14,.16,.105);
+  box(bridge,0x59626a,x,4.24,s*.86,14,.11,.19);
+  for(let j=0;j<4;j++){
+   const xx=x-5.25+j*3.5;
+   box(bridge,steel,xx,3.37,s*1.49,.18,.69,.29);
+   box(bridge,0xc8d8d6,xx,4.27,s*1.77,.055,.63,.055);
+  }
+  box(bridge,edge,x,4.56,s*1.77,14,.045,.045);
+  cyl(bridge,0x8faeb5,x,1.24,s*1.02,.48,4.48);
+  cyl(bridge,0x597e86,x,.21,s*1.02,.56,.42);
+ }
+ box(bridge,0xa6bdbe,x,3.06,0,1.42,.54,3.69);
+ box(bridge,0x6c9399,x,.2,0,1.6,.55,3.35);
+ for(let j=0;j<18;j++)box(bridge,0x775e50,x-7+j*14/18,4.16,0,.19,.14,2.55);
+}
+batch(bridge);
+
+// 奶油白与朱红色的复古海岸电车。
+const train=group(scene,0,4.43,0);
+const red=0xc63c2d,cream=0xffedc8,trim=0xf4b950,dark=0x253e48;
+const glass=new T.MeshPhysicalMaterial({color:0x26647c,roughness:.22,metalness:.22,
+ emissive:0x0b3445,emissiveIntensity:.48,clearcoat:.6});
+const lamp=new T.MeshBasicMaterial({color:0xffefb2});
+const wheels=[],reflections=[];
+const wheelGeo=new T.CylinderGeometry(.42,.42,.19,24);
+for(let i=-1;i<=1;i++){
+ const car=group(train,i*10.35,0,0);
+ round(car,red,0,1.91,0,10.08,2.57,2.85,.28);
+ round(car,cream,0,2.64,0,10.12,1.7,2.89,.27);
+ round(car,0x536d73,0,3.52,0,10.22,.4,2.98,.19);
+ round(car,0x8b9b95,0,3.69,0,9.77,.22,2.66,.105);
+ box(car,dark,0,.72,0,9.4,.39,2.22);
+ for(let j=-2;j<=2;j++){
+  round(car,0x6a8184,j*1.77,3.88,0,.79,.18,1.07,.08);
+  for(let k=-2;k<=2;k++)box(car,0x465e66,j*1.77+k*.12,3.98,0,.045,.024,.8);
+ }
+ for(const s of [-1,1]){
+  box(car,trim,0,1.71,s*1.436,9.95,.088,.033);
+  box(car,cream,0,1.36,s*1.434,9.95,.065,.04);
+  box(car,0x8c2b26,0,.94,s*1.415,9.89,.13,.055);
+  for(let j=-3;j<=3;j++){
+   const x=j*1.17;
+   box(car,0x75594a,x,2.61,s*1.45,1.03,1.14,.055);
+   const pane=box(car,glass,x,2.61,s*1.486,.92,1.02,.033);
+   pane.userData.dynamic=true;
+   box(car,0xb9c8ba,x,2.79,s*1.51,.96,.043,.025);
+   box(car,0xffefcf,x,3.08,s*1.51,.92,.048,.026);
+   const gleam=box(car,new T.MeshBasicMaterial({color:0xa7e0ea,transparent:true,opacity:.26}),
+    x-.2,2.59,s*1.51,.075,.82,.009);
+   gleam.rotation.z=-.24;reflections.push([gleam,x]);
+  }
+  for(const end of [-1,1]){
+   const x=end*4.39;
+   box(car,0x9b3227,x,1.99,s*1.448,.89,2.43,.05);
+   box(car,red,x,2,s*1.482,.8,2.33,.036);
+   box(car,cream,x,2.57,s*1.506,.69,1.11,.035);
+   box(car,glass,x,2.57,s*1.53,.57,.97,.035).userData.dynamic=true;
+   box(car,trim,x+.24,1.78,s*1.522,.055,.29,.04);
+   box(car,dark,x,.69,s*1.38,.95,.12,.37);
+  }
+  for(const a of [-1,1]){
+   const x=a*3.07;
+   box(car,dark,x,.54,s*.99,2.05,.42,.32);
+   for(const b of [-1,1]){
+    const wheel=group(car,x+b*.64,.42,s*.9);
+    const tire=mesh(wheel,wheelGeo,0x26323a,0,0,0);
+    tire.rotation.x=PI/2;tire.userData.dynamic=true;
+    const hub=cyl(wheel,0xa8b2af,0,0,s*.13,.19,.07);
+    hub.rotation.x=PI/2;hub.userData.dynamic=true;
+    const spoke=box(wheel,0x87989b,0,0,s*.173,.54,.056,.035);
+    spoke.userData.dynamic=true;wheels.push(wheel);
+   }
+  }
+ }
+ for(const e of [-1,1]){
+  const x=e*5.05;
+  box(car,dark,x,1.01,0,.23,.22,2.65);
+  box(car,dark,x+e*.13,.79,0,.43,.22,.47);
+  if(e===i){
+   for(const s of [-1,1]){
+    box(car,0x735449,x,2.62,s*.63,.08,1.15,1.13);
+    box(car,glass,x+e*.055,2.62,s*.63,.05,1,1).userData.dynamic=true;
+    const rim=cyl(car,0xb7a687,x+e*.04,1.48,s*.87,.23,.14);
+    rim.rotation.z=PI/2;
+    const bulb=cyl(car,lamp,x+e*.13,1.48,s*.87,.165,.05);
+    bulb.rotation.z=PI/2;
+   }
+   box(car,0x354d4e,x,3.28,0,.105,.28,1.33);
+   box(car,trim,x+e*.075,3.27,0,.035,.08,.85);
+   ball(car,trim,x+e*.105,1.71,0,.075,.26,.26);
+  }else box(car,0x3c4c50,x,2.04,0,.29,2.28,2.03);
+ }
+ batch(car);
+}
+const headlight=new T.PointLight(0xffe7a0,4,7);
+headlight.position.set(15.8,1.6,0);train.add(headlight);
+
+// 岛屿、岩岸、灯塔、守塔人的小屋和树丛。
+function tree(p,x,y,z,s){
+ cyl(p,0x68543a,x,y+.66*s,z,.13*s,1.38*s);
+ for(let i=0;i<3;i++){
+  const m=mesh(p,cone,[0x286b51,0x398754,0x6ca443][i],
+   x,y+(1.1+i*.48)*s,z,(.92-i*.16)*s,1.74*s,(.92-i*.16)*s);
+  m.rotation.y=R(0,PI);
+ }
+}
+const isle=group(scene,-10,0,-38);
+ball(isle,0xdac59a,0,-.34,0,12.5,2.1,9.8);
+ball(isle,0x76a94c,0,.68,0,10.25,2.83,7.8);
+for(let i=0;i<85;i++){
+ const a=R(0,TAU),r=R(.86,1.13),s=R(.35,1.47);
+ const m=mesh(isle,rockGeo,[0x809397,0xb8b6a0,0x92a39d,0xe0ccac][i%4],
+ Math.cos(a)*11*r,R(-.1,.65),Math.sin(a)*8.4*r,s,s*R(.48,1),s*.89);
+ m.rotation.set(R(0,2),a,R(0,2));
+}
+for(let i=0;i<47;i++){
+ const a=R(0,TAU),r=R(.48,.94);
+ tree(isle,Math.cos(a)*9*r,.8+2.5*Math.sqrt(1-r*r),Math.sin(a)*6.8*r,R(.42,1.06));
+}
+const lighthouse=group(isle,1,3.05,0);
+cyl(lighthouse,0xd6c9af,0,.27,0,1.85,.54);
+for(let j=0;j<5;j++){
+ const geo=new T.CylinderGeometry(1.43-(j+1)*.113,1.43-j*.113,1.88,28);
+ mesh(lighthouse,geo,j%2?0xd74b35:0xfff6df,0,.45+j*1.88+.94,0);
+}
+for(let j=0;j<3;j++)box(lighthouse,0x284958,0,2+j*2.78,1.34-j*.17,.45,.83,.15);
+cyl(lighthouse,0x344e53,0,9.98,0,1.36,.35);
+cyl(lighthouse,0xefe4c5,0,10.25,0,1.2,.18);
+const beaconMat=new T.MeshBasicMaterial({color:0xffdf89});
+cyl(lighthouse,beaconMat,0,11.01,0,.78,1.4);
+for(let j=0;j<10;j++){
+ const a=j*TAU/10;
+ cyl(lighthouse,0x344b4c,Math.cos(a)*.8,11.01,Math.sin(a)*.8,.044,1.52);
+ cyl(lighthouse,0x344b4c,Math.cos(a)*1.25,10.57,Math.sin(a)*1.25,.033,.83);
+}
+const rail=mesh(lighthouse,new T.TorusGeometry(1.25,.04,6,32),0x344b4c,0,10.97,0);
+rail.rotation.x=PI/2;
+mesh(lighthouse,cone,0xb43b2a,0,12.18,0,1.19,1.17,1.19);
+cyl(lighthouse,0x374a4c,0,13,0,.05,.91);
+const house=group(isle,-3.6,2.68,2.23);
+box(house,0xffedce,0,1,0,3.6,2,2.65);
+for(const s of [-1,1]){
+ const roof=box(house,0xc45a3b,0,2.29,s*.78,4,.2,1.96);
+ roof.rotation.x=s*.48;
+ box(house,0x37687a,s*.91,1.18,1.34,.76,.78,.07);
+}
+box(house,0x7c5542,0,.71,1.35,.7,1.42,.08);
+box(house,0xb28565,1.13,2.61,-.38,.39,1.31,.46);
+batch(isle);
+
+// 远方群岛。
+const hills=group(scene);
+for(let i=0;i<45;i++){
+ const x=R(-210,210),z=R(112,185)*(i%2?1:-1);
+ const m=mesh(hills,rockGeo,[0x699c9d,0x73a8ab,0x8eb6ad][i%3],
+ x,-3,z,R(13,38),R(6,22),R(12,27));
+ m.rotation.y=R(0,PI);
+}
+batch(hills);
+
+// 层叠积云，暖白受光面和淡蓝色云底。
+const clouds=[];
+for(let i=0;i<29;i++){
+ const a=i*TAU/29,d=R(90,205);
+ const cloud=group(scene,Math.cos(a)*d,R(17,44),Math.sin(a)*d);
+ const scale=R(.65,1.65);
+ for(let j=0;j<15;j++){
+  const x=R(-12,12),r=R(3,7.5);
+  const y=R(-.5,2.7)+(1-Math.abs(x)/12)*R(1,5);
+  ball(cloud,j%5?0xfffdf3:0xf0f7fc,x,y,R(-3.5,3.5),r,r*R(.58,1.08),r*.82);
+ }
+ ball(cloud,0xf3f9fb,0,.2,0,15,2.75,7);
+ cloud.scale.setScalar(scale);batch(cloud);clouds.push(cloud);
+}
+
+// 远洋帆船。
+function sailboat(x,z,k){
+ const boat=group(scene,x,0,z);
+ ball(boat,0xfff6dc,0,.29,0,2.4,.57,.74);
+ box(boat,0x9a5434,0,.6,0,3.8,.18,1.22);
+ cyl(boat,0x815c41,0,3,0,.045,5.2);
+ for(const s of [-1,1]){
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(
+   [.12*s,1,0,.12*s,s===1?5.5:4.5,0,s*2.15,1,.17],3));
+  g.computeVertexNormals();
+  const m=new T.Mesh(g,new T.MeshStandardMaterial({color:s===1?0xfff6d9:0xe88455,side:T.DoubleSide}));
+  boat.add(m);
+ }
+ boat.scale.setScalar(k);boat.rotation.y=R(-.55,.55);return boat;
+}
+const boats=[sailboat(20,-24,.8),sailboat(-41,-52,1.16),sailboat(39,33,.94),sailboat(5,-83,1.4)];
+
+// 海鸥使用独立翼面，并沿不同轨迹滑翔。
+const birds=[];
+const feather=new T.MeshStandardMaterial({color:0xfffdf3,side:T.DoubleSide});
+for(let i=0;i<13;i++){
+ const bird=group(scene);
+ ball(bird,0xf7f8ed,0,0,0,.39,.11,.13);
+ const wings=[];
+ for(const s of [-1,1]){
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute([
+   -.19,0,0,.19,0,0,.06,.19,s*.67,
+   -.19,0,0,.06,.19,s*.67,-.26,.16,s*.72,
+   -.26,.16,s*.72,.06,.19,s*.67,-.4,-.03,s*1.31],3));
+  g.computeVertexNormals();
+  const wing=new T.Mesh(g,feather);bird.add(wing);wings.push(wing);
+ }
+ const beak=mesh(bird,cone,0xebaa43,.43,0,0,.055,.19,.055);
+ beak.rotation.z=-PI/2;
+ bird.scale.setScalar(R(.46,.92));
+ birds.push({bird,wings,x:R(-23,23),y:R(10,20),z:R(-23,6),phase:R(0,TAU)});
+}
+
+// 连续旅程，世界以列车为参照向后移动。
+let elapsed=0,distance=0,paused=false,last=performance.now();
+function toggle(){
+ paused=!paused;$('pause').textContent=paused?'▶':'Ⅱ';
+}
+$('pause').onclick=toggle;
+addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();toggle()}});
+function frame(now){
+ requestAnimationFrame(frame);
+ const dt=Math.min((now-last)/1000,.05);last=now;
+ if(!paused){elapsed+=dt;distance+=dt*7.2}
+ const t=elapsed;
+ uniforms.time.value=t;uniforms.travel.value=distance;
+ bridge.position.x=-mod(distance,14);
+ isle.position.x=mod(160-distance,340)-170;
+ uniforms.island.value.set(isle.position.x,isle.position.z);
+ hills.position.x=-mod(distance*.16+90,180)+90;
+ train.position.y=4.43+Math.sin(t*9.7)*.016+Math.sin(t*3.1)*.012;
+ train.rotation.x=Math.sin(t*2.35)*.0035;
+ wheels.forEach(w=>w.rotation.z=-distance/.42);
+ reflections.forEach(([m,x],i)=>{
+  m.position.x=x+.28*Math.sin(t*.91+i*.39);
+  m.material.opacity=.16+.13*Math.sin(t*1.3+i*.65);
+ });
+ glass.emissiveIntensity=.46+.13*Math.sin(t*1.7);
+ lamp.color.setRGB(1,.78+.08*Math.sin(t*4),.39);
+ headlight.intensity=4.4+.5*Math.sin(t*3.2);
+ const flash=Math.pow(Math.max(0,Math.cos(t*1.9)),15);
+ beaconMat.color.setRGB(1,.62+.38*flash,.22+.65*flash);
+ clouds.forEach((c,i)=>{c.position.x-=paused?0:dt*(.19+i%4*.045);if(c.position.x<-235)c.position.x+=470});
+ boats.forEach((b,i)=>{
+  if(!paused)b.position.x-=dt*(4.8+i*.36);
+  if(b.position.x<-130)b.position.x+=260;
+  b.position.y=.07*Math.sin(t*1.6+i);b.rotation.z=.047*Math.sin(t*1.4+i);
+ });
+ birds.forEach(({bird,wings,x,y,z,phase},i)=>{
+  const a=t*.21+phase;
+  bird.position.set(x+Math.sin(a)*9,y+1.3*Math.sin(a*1.8),z+Math.cos(a)*7);
+  bird.rotation.y=Math.atan2(7*Math.sin(a),9*Math.cos(a));
+  bird.rotation.z=.1*Math.cos(a);
+  const flap=Math.sin(t*4.4+phase)*(.23+.19*Math.cos(t*.91+i));
+  wings[0].rotation.x=flap;wings[1].rotation.x=-flap;
+ });
+ $('dot').style.left=mod(distance,340)/3.4+'%';
+ controls.update();sky.position.copy(camera.position);
+ renderer.render(scene,camera);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
